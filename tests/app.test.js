@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-test('one-row difficulty controls, continuous touch, independent saved progress, and rectangular landscape', async () => {
+test('single-finger drag, Safari selection protection, toolbar safeguards, and saved mazes', async () => {
   let arcs = [], rects = [];
   const ctx = new Proxy({
     clearRect() { arcs = []; rects = []; },
@@ -13,15 +13,32 @@ test('one-row difficulty controls, continuous touch, independent saved progress,
       this.listeners = {}; this.attrs = {}; this.hidden = true;
       this.style = {}; this.children = []; this.disabled = false;
       this.classList = { toggle() {} };
+      this.isButton = false;
     }
     addEventListener(type,fn) { this.listeners[type]=fn; }
     setAttribute(key,value) { this.attrs[key] = value; }
     fire(type, event={}) { this.listeners[type]?.(event); }
     focus() {}
+    closest(selector) { return selector === 'button' && this.isButton ? this : null; }
   }
   const ids = ['maze','score','win','next','restart','new-maze','connection','board-area','board-wrap','level-down','level-up','level-bars','level-number','level-indicator'];
   const elements = Object.fromEntries(ids.map(id=>[id,new Element()]));
   const canvas = elements.maze, area = elements['board-area'], wrap = elements['board-wrap'];
+  const app = new Element(), doc = new Element(), win = new Element();
+  for (const id of ['level-down','level-up','restart','new-maze','next']) elements[id].isButton = true;
+  app.classList.toggle = (name,value) => { app.dragging=value; };
+  const selection = {isCollapsed:false,rangeCount:1,removeAllRanges(){this.isCollapsed=true;this.rangeCount=0;}};
+  const dispatch = (type, event={}, target=canvas) => {
+    Object.assign(event,{target,cancelable:true,defaultPrevented:false,stopped:false});
+    event.preventDefault=()=>{event.defaultPrevented=true;};
+    event.stopImmediatePropagation=()=>{event.stopped=true;};
+    doc.fire(type,event);
+    if (!event.stopped) {
+      if (type==='pointerdown' && (target===wrap || target===canvas)) wrap.fire(type,event);
+      else if (type==='click') target.fire(type,event);
+    }
+    return event;
+  };
   Object.assign(area, {clientWidth:414,clientHeight:414});
   Object.assign(canvas, {
     width:400,height:400,
@@ -40,9 +57,9 @@ test('one-row difficulty controls, continuous touch, independent saved progress,
   const vibration = [], saveKey='little-mazes.games.v1';
   const saved = key => JSON.parse(storage.get(saveKey))[key];
   const mocks = {
-    document: { getElementById:id=>elements[id], addEventListener(){}, visibilityState:'visible' },
+    document: { getElementById:id=>elements[id], querySelector:()=>app, addEventListener:(...args)=>doc.addEventListener(...args), visibilityState:'visible' },
     window: {
-      devicePixelRatio: 1, matchMedia:()=>media, addEventListener(){},
+      devicePixelRatio: 1, matchMedia:()=>media, addEventListener:(...args)=>win.addEventListener(...args), getSelection:()=>selection,
       getComputedStyle:()=>({paddingLeft:'5px',paddingRight:'5px',paddingTop:'5px',paddingBottom:'5px'}),
     },
     localStorage: { getItem:key=>storage.get(key), setItem:(key,value)=>storage.set(key,value) },
@@ -64,25 +81,73 @@ test('one-row difficulty controls, continuous touch, independent saved progress,
     assert.equal(elements['level-down'].disabled,true);
     assert.equal(elements.score.textContent,4);
     assert.ok(rects.some(r=>r.w===5 && r.h===5));
+    assert.equal(selection.isCollapsed,true,'existing Safari selection is cleared on launch');
+    selection.isCollapsed=false; selection.rangeCount=1;
+    doc.fire('selectionchange');
+    assert.equal(selection.isCollapsed,true,'new selection is cleared');
+    for(const type of ['selectstart','contextmenu','dragstart','gesturestart','gesturechange']) {
+      assert.equal(dispatch(type).defaultPrevented,true,type+' is suppressed');
+    }
 
     const initial=saved('portrait:1');
-    wrap.fire('pointerdown',finger(.5,.5,5,5));
+    dispatch('pointerdown',finger(.5,.5,5,5));
     assert.ok(arcs.some(a=>a.r===.45),'held explorer shows halo immediately');
     assert.equal(canvas.dragging,true);
     assert.deepEqual(vibration,[12]);
-    canvas.fire('pointermove',finger(.62,.56,5,5));
+    assert.equal(app.dragging,true);
+    // A second finger on the toolbar cannot take ownership or change level.
+    const extraDown=dispatch('pointerdown',{...finger(.5,.5,5,5),pointerId:2},elements['level-up']);
+    assert.equal(extraDown.defaultPrevented,true);
+    assert.equal(extraDown.stopped,true);
+    dispatch('pointermove',{...finger(3.5,3.5,5,5),pointerId:2});
+    assert.ok(arcs.some(a=>a.r===.27 && a.x===.5 && a.y===.5),'extra finger cannot move explorer');
+    elements['level-up'].fire('click');
+    assert.equal(elements['level-number'].textContent,1,'toolbar handler also guards against active drag');
+    assert.equal(dispatch('touchmove',{touches:[{},{}]}).defaultPrevented,true);
+    // Lost capture is not a release while the owner contact remains down.
+    canvas.fire('lostpointercapture',{pointerId:1});
+    assert.equal(canvas.dragging,true);
+    dispatch('pointermove',finger(.62,.56,5,5));
     assert.ok(arcs.some(a=>a.r===.27 && Math.abs(a.x-.62)<1e-8 && Math.abs(a.y-.56)<1e-8),'player follows fractional touch position');
-    canvas.fire('pointerup',finger(.62,.56,5,5));
+    dispatch('pointerup',finger(.62,.56,5,5));
     assert.ok(!arcs.some(a=>a.r===.45),'halo disappears on release');
     assert.equal(canvas.dragging,false);
+    assert.equal(app.dragging,false);
+    // Lifting that extra finger *after* the owner cannot invoke a late click.
+    assert.equal(dispatch('pointerup',{...finger(.5,.5,5,5),pointerId:2},elements['level-up']).stopped,true);
+    assert.equal(dispatch('click',{detail:1,pointerId:2,pointerType:'touch'},elements['level-up']).stopped,true);
+    assert.equal(elements['level-number'].textContent,1);
     const progress=saved('portrait:1');
     assert.notDeepEqual(progress.position,initial.position);
 
+    // A normal toolbar touch still works when there is no active drag.
+    const up=elements['level-up'];
+    dispatch('pointerdown',{pointerId:3,pointerType:'touch'},up);
+    dispatch('pointerup',{pointerId:3,pointerType:'touch'},up);
+    assert.equal(dispatch('click',{detail:1,pointerId:3,pointerType:'touch'},up).stopped,false);
     // Changing difficulty preserves the exact maze, position and trail.
-    elements['level-up'].fire('click');
     assert.equal(elements['level-number'].textContent,2);
     assert.ok(rects.some(r=>r.w===7 && r.h===7));
     const level2=saved('portrait:2');
+    dispatch('pointerdown',{...finger(.5,.5,7,7),pointerId:7},elements['new-maze']);
+    dispatch('pointerdown',{...finger(.5,.5,7,7),pointerId:8});
+    assert.equal(canvas.dragging,true,'a second finger can acquire if the first is resting');
+    dispatch('pointercancel',{...finger(.5,.5,7,7),pointerId:8});
+    assert.equal(canvas.dragging,false,'cancel releases the owner safely');
+    dispatch('pointerup',{pointerId:7,pointerType:'touch'},elements['new-maze']);
+    assert.equal(dispatch('click',{detail:1,pointerId:7,pointerType:'touch'},elements['new-maze']).stopped,true);
+    assert.deepEqual(saved('portrait:2'),level2);
+    dispatch('pointerdown',finger(.5,.5,7,7));
+    assert.equal(canvas.dragging,true);
+    dispatch('touchend',{touches:[]});
+    await new Promise(resolve=>setTimeout(resolve,5));
+    assert.equal(canvas.dragging,false,'all contacts ending recovers a missing pointerup');
+    dispatch('pointerdown',finger(.5,.5,7,7));
+    // A fresh pointerdown with a reused id recovers stale ownership too.
+    dispatch('pointerdown',finger(.5,.5,7,7));
+    assert.equal(canvas.dragging,true);
+    dispatch('pointercancel',finger(.5,.5,7,7));
+    assert.equal(canvas.dragging,false);
     elements['level-down'].fire('click');
     assert.deepEqual(saved('portrait:1'),progress);
     assert.ok(arcs.some(a=>a.r===.27 && Math.abs(a.x-.62)<1e-8 && Math.abs(a.y-.56)<1e-8));
@@ -93,17 +158,17 @@ test('one-row difficulty controls, continuous touch, independent saved progress,
     // On the hardest portrait maze, a grab beyond the neighboring cell
     // still selects the explorer while keeping its position unchanged.
     const hardBefore=saved('portrait:5');
-    wrap.fire('pointerdown',finger(1.70,.50,16,16));
+    dispatch('pointerdown',finger(1.70,.50,16,16));
     assert.equal(canvas.dragging,true);
     assert.ok(arcs.some(a=>a.r===.27 && a.x===.5 && a.y===.5),'nearby grab does not jump');
-    canvas.fire('pointerup',finger(1.70,.50,16,16));
+    dispatch('pointerup',finger(1.70,.50,16,16));
     assert.deepEqual(saved('portrait:5'),hardBefore,'tapping nearby does not move the explorer');
-    wrap.fire('pointerdown',finger(1.70,.50,16,16));
-    canvas.fire('pointermove',finger(1.82,.56,16,16));
-    canvas.fire('pointerup',finger(1.82,.56,16,16));
+    dispatch('pointerdown',finger(1.70,.50,16,16));
+    dispatch('pointermove',finger(1.82,.56,16,16));
+    dispatch('pointerup',finger(1.82,.56,16,16));
     const hardAfter=saved('portrait:5');
     assert.ok(Math.abs(hardAfter.position.x-.62)<1e-8 && Math.abs(hardAfter.position.y-.56)<1e-8,'off-center drag retains the finger offset');
-    wrap.fire('pointerdown',finger(3.5,.50,16,16));
+    dispatch('pointerdown',finger(3.5,.50,16,16));
     assert.equal(canvas.dragging,false,'touching far away does not select the explorer');
     for(let i=0;i<3;i++)elements['level-down'].fire('click');
     assert.deepEqual(saved('portrait:2'),level2);
@@ -117,9 +182,9 @@ test('one-row difficulty controls, continuous touch, independent saved progress,
     assert.ok(rects.some(r=>r.w===horizontal.maze.cols && r.h===7));
     assert.ok(canvas.clientWidth <= area.clientWidth && canvas.clientHeight <= area.clientHeight);
     const cols=horizontal.maze.cols;
-    wrap.fire('pointerdown',finger(.5,.5,cols,7));
-    canvas.fire('pointermove',finger(.59,.61,cols,7));
-    canvas.fire('pointerup',finger(.59,.61,cols,7));
+    dispatch('pointerdown',finger(.5,.5,cols,7));
+    dispatch('pointermove',finger(.59,.61,cols,7));
+    dispatch('pointerup',finger(.59,.61,cols,7));
     const horizontalProgress=saved('landscape:2');
     assert.ok(Math.abs(horizontalProgress.position.x-.59)<1e-8);
     assert.ok(Math.abs(horizontalProgress.position.y-.61)<1e-8);

@@ -3,6 +3,7 @@ import { generateMaze, createGame, moveBy, moveToward, canGrabExplorer, LEVELS, 
 const $ = id => document.getElementById(id);
 const canvas = $('maze'), ctx = canvas.getContext('2d');
 const boardArea = $('board-area'), boardWrap = $('board-wrap');
+const app = document.querySelector('.app');
 const landscape = window.matchMedia('(orientation: landscape) and (min-width: 520px)');
 const preferencesKey = 'little-mazes.preferences.v1';
 const gamesKey = 'little-mazes.games.v1';
@@ -51,6 +52,33 @@ function saveGames() {
 }
 
 let game, pointer = null, finger = null, grabOffset = null;
+let ownerType = null;
+const contacts = new Set();
+const ignoredContacts = new Set();
+const buttonPresses = new Map();
+let pendingClick = null, contactEpoch = 0;
+const capture = { capture: true, passive: false };
+
+function prevent(event) {
+  if (event.cancelable !== false) event.preventDefault();
+}
+function block(event) {
+  prevent(event);
+  event.stopImmediatePropagation();
+}
+
+function clearSelection() {
+  const selection = window.getSelection?.();
+  if (selection && !selection.isCollapsed && selection.rangeCount > 0) selection.removeAllRanges();
+}
+
+// This is a game surface, not a document: system text selection, long-press
+// menus, image dragging and iOS WebKit's gesture events have no role here.
+for (const type of ['selectstart', 'contextmenu', 'dragstart', 'gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(type, prevent, capture);
+}
+document.addEventListener('selectionchange', clearSelection);
+clearSelection();
 let layout = { width: 1, height: 1, offsetX: 0, offsetY: 0, unit: 1 };
 
 function fitBoard() {
@@ -82,8 +110,8 @@ function openMaze(mode = 'resume') {
   // Each level and orientation has its own game. Changing controls only
   // swaps references; restarting or shuffling replaces just the active one.
   const oldPointer = pointer;
-  pointer = null; finger = null; grabOffset = null;
-  if (oldPointer !== null && canvas.hasPointerCapture(oldPointer)) canvas.releasePointerCapture(oldPointer);
+  pointer = null; finger = null; grabOffset = null; ownerType = null;
+  if (oldPointer !== null && canvas.hasPointerCapture(oldPointer)) try { canvas.releasePointerCapture(oldPointer); } catch { /* Capture may already be gone. */ }
   const horizontal = landscape.matches;
   const key = (horizontal ? 'landscape:' : 'portrait:') + prefs.level;
   const saved = games.get(key);
@@ -118,6 +146,7 @@ function star(x, y, outer, inner) {
 function draw() {
   if (!game) return;
   canvas.classList.toggle("is-dragging", pointer !== null && !game.won);
+  app.classList.toggle("is-dragging", pointer !== null);
   const width = canvas.clientWidth, height = canvas.clientHeight;
   if (width <= 0 || height <= 0) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -235,9 +264,14 @@ function startDrag(event) {
   grabOffset = direct ? {x:0,y:0} : {
     x: game.position.x - p.x, y: game.position.y - p.y,
   };
-  pointer = event.pointerId; finger = p;
-  canvas.setPointerCapture(pointer);
-  event.preventDefault();
+  pointer = event.pointerId; finger = p; ownerType = event.pointerType;
+  // A child may already be resting another finger on the screen. Invalidate
+  // every other live contact and any partially pressed toolbar button.
+  for (const id of contacts) if (id !== pointer) ignoredContacts.add(id);
+  buttonPresses.clear(); pendingClick = null;
+  clearSelection();
+  try { canvas.setPointerCapture(pointer); } catch { /* Document listeners are the fallback. */ }
+  prevent(event);
   if (event.pointerType === 'touch') vibrate(12);
   if (direct && moveToward(game, p)) afterMove(); else draw();
 }
@@ -255,23 +289,135 @@ function drag(event) {
   }
   if (moved) afterMove(); else draw();
 }
-canvas.addEventListener('pointermove', drag);
-canvas.addEventListener('pointerup', event => {
-  drag(event);
-  release(event);
-});
-function release(event) {
-  if (pointer === event.pointerId) { pointer = null; finger = null; grabOffset = null; draw(); saveGames(); }
+function releaseOwner(id) {
+  if (pointer !== id) return;
+  pointer = null; finger = null; grabOffset = null; ownerType = null;
+  try {
+    if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+  } catch { /* The browser may already have released it. */ }
+  draw();
+  saveGames();
 }
-for (const type of ['pointercancel', 'lostpointercapture']) canvas.addEventListener(type, release);
+
+// Track all contacts at the document level. A secondary touch cannot change
+// the owner, move the explorer, release the owner, or arm a toolbar button.
+document.addEventListener('pointerdown', event => {
+  contactEpoch++;
+  const id = event.pointerId;
+  // A pointer id may be reused by the browser after a previous touch ends.
+  ignoredContacts.delete(id);
+  // A fresh down for the same id means the prior touch ended without a
+  // usable termination event. Release the stale drag and allow re-grabbing.
+  if (pointer === id && event.pointerType !== 'mouse') releaseOwner(id);
+  contacts.add(id);
+  pendingClick = null;
+  if (pointer !== null && pointer !== id) {
+    ignoredContacts.add(id);
+    block(event);
+    return;
+  }
+  const button = event.target?.closest?.('button');
+  if (button && pointer === null && !button.disabled) buttonPresses.set(id, button);
+}, capture);
+
+document.addEventListener('pointermove', event => {
+  if (ignoredContacts.has(event.pointerId)) { block(event); return; }
+  if (pointer !== event.pointerId) return;
+  prevent(event);
+  if (event.pointerType === 'mouse' && event.buttons === 0) {
+    contacts.delete(event.pointerId);
+    releaseOwner(event.pointerId);
+    return;
+  }
+  drag(event);
+}, capture);
+
+function endContact(event, cancelled) {
+  const id = event.pointerId;
+  contacts.delete(id);
+  const pressedButton = buttonPresses.get(id);
+  buttonPresses.delete(id);
+  if (ignoredContacts.delete(id)) {
+    // Suppress compatibility clicks even when the owner was lifted first.
+    pendingClick = null;
+    block(event);
+    return;
+  }
+  if (pointer === id) {
+    prevent(event);
+    if (!cancelled) drag(event);
+    releaseOwner(id);
+    return;
+  }
+  if (!cancelled && pointer === null && pressedButton && event.target?.closest?.('button') === pressedButton) {
+    pendingClick = { button: pressedButton, pointerId: id, until: Date.now() + 700 };
+  }
+}
+document.addEventListener('pointerup', event => endContact(event, false), capture);
+document.addEventListener('pointercancel', event => endContact(event, true), capture);
+
+// WebKit can drop pointer capture during an interrupted multi-touch gesture.
+// Keep following the same finger via document listeners until it actually
+// ends or is cancelled; capture loss alone must not strand the explorer.
+canvas.addEventListener('lostpointercapture', event => {
+  if (pointer === event.pointerId && !contacts.has(event.pointerId)) releaseOwner(event.pointerId);
+});
+
+// Ignore synthetic/compatibility clicks from contacts that never began a
+// deliberate button press. Keyboard/assistive clicks (detail 0) remain
+// usable when no drag is active.
+document.addEventListener('click', event => {
+  const button = event.target?.closest?.('button');
+  if (!button) return;
+  if (pointer !== null) { block(event); return; }
+  if (event.detail === 0 && !(event.pointerId > 0) && !event.pointerType) return;
+  const valid = pendingClick?.button === button && Date.now() <= pendingClick.until &&
+    (!(event.pointerId > 0) || event.pointerId === pendingClick.pointerId);
+  pendingClick = null;
+  if (!valid) block(event);
+}, capture);
+
+// Extra Safari defense: touch events are not always paired cleanly with
+// pointer events when the OS recognizes a gesture. Stop browser scrolling
+// during a drag; if *all* screen contacts end, release any orphaned owner.
+document.addEventListener('touchstart', event => {
+  if (event.touches.length > 1 && pointer !== null) prevent(event);
+}, capture);
+document.addEventListener('touchmove', event => {
+  if (pointer !== null || event.touches.length > 1) prevent(event);
+}, capture);
+function recoverTouchEnd(event) {
+  if (event.touches.length !== 0) return;
+  // Let the normal pointerup/cancel handlers run first.
+  const original = pointer, originalGrab = grabOffset, epoch = contactEpoch;
+  setTimeout(() => {
+    if (epoch !== contactEpoch) return;
+    if (pointer === original && grabOffset === originalGrab && ownerType === 'touch' && pointer !== null) {
+      releaseOwner(pointer);
+      pendingClick = null;
+    }
+    if (pointer === null) {
+      contacts.clear(); ignoredContacts.clear(); buttonPresses.clear();
+    }
+  }, 0);
+}
+document.addEventListener('touchend', recoverTouchEnd, capture);
+document.addEventListener('touchcancel', recoverTouchEnd, capture);
+function resetInput() {
+  contacts.clear(); ignoredContacts.clear(); buttonPresses.clear(); pendingClick = null;
+  if (pointer !== null) releaseOwner(pointer);
+  else saveGames();
+  clearSelection();
+}
 canvas.addEventListener('keydown', event => {
   const direction = { ArrowUp: [0,-1], ArrowRight: [1,0], ArrowDown: [0,1], ArrowLeft: [-1,0] }[event.key];
-  if (!direction) return;
+  if (!direction || pointer !== null) return;
   event.preventDefault();
   if (moveBy(game, ...direction)) { afterMove(); saveGames(); }
 });
 
 function changeLevel(delta) {
+  if (pointer !== null) return;
   const next = prefs.level + delta;
   if (next < 1 || next > LEVELS.length) return;
   prefs.level = next;
@@ -280,12 +426,13 @@ function changeLevel(delta) {
 }
 $('level-down').addEventListener('click', () => changeLevel(-1));
 $('level-up').addEventListener('click', () => changeLevel(1));
-$('restart').addEventListener('click', () => openMaze('restart'));
-$('new-maze').addEventListener('click', () => openMaze('new'));
-$('next').addEventListener('click', () => { openMaze('new'); canvas.focus({ preventScroll: true }); });
-landscape.addEventListener('change', () => openMaze());
-window.addEventListener('pagehide', saveGames);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGames(); });
+$('restart').addEventListener('click', () => { if (pointer === null) openMaze('restart'); });
+$('new-maze').addEventListener('click', () => { if (pointer === null) openMaze('new'); });
+$('next').addEventListener('click', () => { if (pointer === null) { openMaze('new'); canvas.focus({ preventScroll: true }); } });
+landscape.addEventListener('change', () => { resetInput(); openMaze(); });
+window.addEventListener('blur', resetInput);
+window.addEventListener('pagehide', resetInput);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') resetInput(); });
 const observer = new ResizeObserver(() => { fitBoard(); draw(); });
 observer.observe(boardArea);
 observer.observe(canvas);
@@ -293,7 +440,7 @@ openMaze();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.5';
+  connection.textContent = 'Ready for offline play · v0.6';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {
