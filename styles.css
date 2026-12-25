@@ -34,6 +34,14 @@ h1 { font-size: clamp(1.5rem, 4.5vw, 2.1rem); letter-spacing: -.055em; line-heig
 .difficulty, .actions { display: flex; align-items: center; gap: 5px; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 48px; width: 50px; padding: 7px; border-radius: 12px; }
 .icon-button svg { width: 27px; height: 27px; flex-shrink: 0; }
+.hint-button { color: #94641b; background: #fff4ce; border-color: #e9d49a; box-shadow: 0 3px 0 #e6d6aa; }
+.hint-button.is-suggested, .hint-button.is-active { background: #ffe19a; border-color: #c89126; color: #80520e; }
+.hint-button.is-suggested .bulb, .hint-button.is-active .bulb { fill: #ffca4f; }
+.hint-button.is-suggested { animation: hint-nudge 1.15s ease-in-out 3; }
+@keyframes hint-nudge {
+  0%, 100% { box-shadow: 0 3px 0 #e6d6aa; }
+  50% { box-shadow: 0 3px 0 #e6d6aa, 0 0 0 4px #f5c04d86; }
+}
 .icon-button:disabled { opacity: .40; cursor: default; box-shadow: none; transform: none; }
 .level-indicator { display: flex; flex-direction: column; justify-content: center; align-items: center; background: #e6f1df; color: #286b59; border: 1px solid #d4dfd0; border-radius: 12px; min-width: 48px; height: 48px; padding: 4px 8px; gap: 3px; }
 .level-indicator strong { font-size: .95rem; line-height: 1; }
@@ -103,6 +111,11 @@ footer { text-align: center; font-size: .76rem; color: #64776c; }
   .icon-button { width: 44px; }
   .difficulty, .actions { gap: 4px; }
   .level-indicator { min-width: 46px; padding: 4px; }
+}
+@media (max-width: 360px) {
+  .toolbar { gap: 4px; }
+  .difficulty, .actions { gap: 2px; }
+  .level-indicator { min-width: 44px; }
 }
 @media (max-width: 340px) {
   body { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }

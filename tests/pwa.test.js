@@ -48,11 +48,13 @@ test('manifest paths and service worker cache support repository subpaths and of
   const html = String(await offlineFetch('./', 'navigate'));
   assert.match(html, /Little Mazes/);
   assert.match(html, /id="confetti"[^>]*aria-hidden="true"/);
+  assert.match(html, /id="hint-button"[^>]*aria-label="Show a hint"/);
   assert.match(String(await offlineFetch('./maze.js', 'cors')), /generateMaze/);
   const app = String(await offlineFetch('./app.js', 'cors'));
   assert.match(app, /openMaze/);
   assert.match(app, /celebrateWin/);
   assert.match(String(await offlineFetch('./celebration.js', 'cors')), /playConfetti/);
+  assert.match(String(await offlineFetch('./hints.js', 'cors')), /HintCoach/);
   assert.match(String(await offlineFetch('./styles.css', 'cors')), /\.confetti\s*\{[^}]*pointer-events:\s*none/);
   for (const path of ['./styles.css', './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png']) {
     assert.ok((await offlineFetch(path, 'cors')).length > 0);

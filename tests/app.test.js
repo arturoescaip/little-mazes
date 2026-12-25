@@ -1,11 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { neighbors } from '../maze.js';
+import { hintRoute } from '../hints.js';
 
-test('single-finger drag, saved mazes, toolbar safeguards, and win celebration', async () => {
-  let arcs = [], rects = [], mazeDraws=0, storageWrites=0;
+test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebration', async () => {
+  let arcs = [], rects = [], goldPath = [], currentPath = [], mazeDraws=0, storageWrites=0;
   const ctx = new Proxy({
-    clearRect() { mazeDraws++; arcs = []; rects = []; },
+    clearRect() { mazeDraws++; arcs = []; rects = []; goldPath = []; },
+    beginPath() { currentPath = []; },
+    moveTo(x,y) { currentPath.push([x,y]); },
+    lineTo(x,y) { currentPath.push([x,y]); },
+    stroke() { if (this.strokeStyle === '#bb7813') goldPath = [...currentPath]; },
     arc(x,y,r) { arcs.push({x,y,r}); },
     fillRect(x,y,w,h) { rects.push({x,y,w,h}); },
   }, { get(target,key) { return target[key] ?? (() => {}); } });
@@ -14,7 +19,7 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
       this.listeners = {}; this.attrs = {}; this.hidden = true;
       this.style = { setProperty(name,value) { this[name]=value; } }; this.children = []; this.disabled = false;
       const classes = new Set();
-      this.classList = { toggle() {}, add(name){classes.add(name);}, remove(name){classes.delete(name);}, contains(name){return classes.has(name);} };
+      this.classList = { toggle(name,value) { if(value) classes.add(name); else classes.delete(name); }, add(name){classes.add(name);}, remove(name){classes.delete(name);}, contains(name){return classes.has(name);} };
       this.isButton = false;
     }
     addEventListener(type,fn) { this.listeners[type]=fn; }
@@ -25,11 +30,11 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
     replaceChildren(...children) { this.children = children.flatMap(child => child.isFragment ? child.children : [child]); }
     closest(selector) { return selector === 'button' && this.isButton ? this : null; }
   }
-  const ids = ['maze','score','win','next','restart','new-maze','connection','board-area','board-wrap','level-down','level-up','level-bars','level-number','level-indicator','confetti','score-badge'];
+  const ids = ['maze','score','win','next','restart','new-maze','connection','board-area','board-wrap','level-down','level-up','level-bars','level-number','level-indicator','confetti','score-badge','hint-button'];
   const elements = Object.fromEntries(ids.map(id=>[id,new Element()]));
   const canvas = elements.maze, area = elements['board-area'], wrap = elements['board-wrap'];
   const app = new Element(), doc = new Element(), win = new Element();
-  for (const id of ['level-down','level-up','restart','new-maze','next']) elements[id].isButton = true;
+  for (const id of ['level-down','level-up','restart','new-maze','next','hint-button']) elements[id].isButton = true;
   app.classList.toggle = (name,value) => { app.dragging=value; };
   const selection = {isCollapsed:false,rangeCount:1,removeAllRanges(){this.isCollapsed=true;this.rangeCount=0;}};
   const dispatch = (type, event={}, target=canvas) => {
@@ -65,6 +70,9 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
     const pending = [...animationFrames.values()]; animationFrames.clear();
     pending.forEach(fn => fn(time));
   };
+  let clock=0, intervalId=0;
+  const intervals = new Map();
+  const tick = ms => { clock += ms; [...intervals.values()].forEach(fn=>fn()); };
   const confettiCtx = new Proxy({}, {get(target,key){return target[key] ?? (()=>{});}});
   Object.assign(elements.confetti,{width:1,height:1,clientWidth:1000,clientHeight:700,getContext:()=>confettiCtx});
   const media = {matches:false, addEventListener(type,fn){this.change=fn;}};
@@ -79,6 +87,9 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
       getComputedStyle:()=>({paddingLeft:'5px',paddingRight:'5px',paddingTop:'5px',paddingBottom:'5px'}),
     },
     requestAnimationFrame:requestFrame, cancelAnimationFrame:cancelFrame,
+    performance:{now:()=>clock},
+    setInterval:fn=>{intervals.set(++intervalId,fn);return intervalId;},
+    clearInterval:id=>intervals.delete(id),
     localStorage: { getItem:key=>storage.get(key), setItem:(key,value)=>{storageWrites++; storage.set(key,value);} },
     ResizeObserver: class { observe(){} },
     navigator: { vibrate:pattern=>vibration.push(pattern) },
@@ -106,6 +117,10 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
       assert.equal(dispatch(type).defaultPrevented,true,type+' is suppressed');
     }
 
+    const hint=elements['hint-button'];
+    tick(60000);
+    assert.equal(hint.classList.contains('is-suggested'),false,'untouched maze never prompts');
+    assert.equal(intervals.size,0);
     const initial=saved('portrait:1');
     dispatch('pointerdown',finger(.5,.5,5,5));
     assert.ok(arcs.some(a=>a.r===.45),'held explorer shows halo immediately');
@@ -136,6 +151,20 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
     assert.equal(elements['level-number'].textContent,1);
     const progress=saved('portrait:1');
     assert.notDeepEqual(progress.position,initial.position);
+    tick(19000);
+    assert.equal(hint.classList.contains('is-suggested'),true,'a pause after trying offers a hint');
+    assert.equal(goldPath.length,0,'suggestion alone never reveals the route');
+    dispatch('pointerdown',{pointerId:20,pointerType:'touch'},hint);
+    dispatch('pointerup',{pointerId:20,pointerType:'touch'},hint);
+    assert.equal(dispatch('click',{detail:1,pointerId:20,pointerType:'touch'},hint).stopped,false);
+    assert.equal(hint.attrs['aria-pressed'],'true');
+    assert.equal(hint.classList.contains('is-suggested'),false);
+    assert.ok(goldPath.length>=2 && goldPath.length<=5);
+    assert.deepEqual(saved('portrait:1'),progress,'hint does not move the explorer or alter its saved progress');
+    assert.equal(intervals.size,0);
+    hint.fire('click');
+    assert.equal(goldPath.length,0);
+    assert.equal(hint.attrs['aria-pressed'],'false');
 
     // A normal toolbar touch still works when there is no active drag.
     const up=elements['level-up'];
@@ -212,6 +241,8 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
     assert.deepEqual(saved('landscape:2'),horizontalProgress);
 
     // Reload from local storage, without losing the active maze.
+    win.fire('pagehide');
+    assert.equal(intervals.size,0);
     await import('../app.js?reload');
     assert.ok(rects.some(r=>r.w===cols && r.h===7));
     assert.deepEqual(saved('landscape:2'),horizontalProgress);
@@ -225,6 +256,42 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
     assert.deepEqual(saved('landscape:2').position,{x:.5,y:.5});
     assert.deepEqual(saved('portrait:1'),progress);
     assert.equal(JSON.parse(storage.get('little-mazes.preferences.v1')).score,4);
+
+    // A requested hint uses only legal cells, shrinks as those cells are
+    // followed, and disappears on deviation or after its fourth step.
+    const snap=saved('landscape:2');
+    const path=hintRoute(snap.maze,snap.player);
+    assert.equal(path.length,5);
+    const asPoint=cell=>[cell%snap.maze.cols+.5,Math.floor(cell/snap.maze.cols)+.5];
+    const pressStep=(from,to)=>{
+      const delta=to-from;
+      canvas.fire('keydown',{key:delta===1?'ArrowRight':delta===-1?'ArrowLeft':delta===snap.maze.cols?'ArrowDown':'ArrowUp',preventDefault(){}});
+    };
+    hint.fire('click');
+    assert.deepEqual(goldPath,path.map(asPoint));
+    pressStep(path[0],path[1]);
+    assert.deepEqual(goldPath,path.slice(1).map(asPoint));
+    pressStep(path[1],path[0]);
+    assert.equal(goldPath.length,0);
+    assert.equal(hint.attrs['aria-pressed'],'false');
+    hint.fire('click');
+    for(let i=1;i<path.length;i++) pressStep(path[i-1],path[i]);
+    assert.equal(goldPath.length,0);
+    assert.equal(hint.attrs['aria-pressed'],'false');
+    assert.equal(elements.score.textContent,4,'hints cost no stars');
+    assert.equal(saved('landscape:2').player,path.at(-1));
+    // Show another hint, then switching levels should clear it without
+    // losing the maze or replaying the suggestion.
+    hint.fire('click');
+    assert.equal(hint.attrs['aria-pressed'],'true');
+    const beforeSwitch=saved('landscape:2');
+    elements['level-down'].fire('click');
+    assert.equal(hint.attrs['aria-pressed'],'false');
+    assert.equal(intervals.size,0);
+    elements['level-up'].fire('click');
+    assert.deepEqual(saved('landscape:2'),beforeSwitch);
+    assert.equal(goldPath.length,0);
+    assert.equal(hint.classList.contains('is-suggested'),false);
 
     // Solve via actual keyboard input, verify the reward is earned once and
     // the full-screen layer is removed immediately on the next maze.
@@ -261,6 +328,8 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
     assert.equal(elements.win.classList.contains('is-celebrating'),true);
     assert.equal(elements['score-badge'].classList.contains('is-celebrating'),true);
     assert.equal(saved('landscape:2').won,true);
+    assert.equal(hint.disabled,true);
+    assert.equal(intervals.size,0);
     assert.equal(app.dragging,true,'the winning finger retains ownership until lifted');
     const drawsAtWin=mazeDraws,writesAtWin=storageWrites;
     advanceFrame(1000);
@@ -283,6 +352,7 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
     assert.equal(elements.win.hidden,true);
     assert.equal(elements['score-badge'].classList.contains('is-celebrating'),false);
     assert.equal(saved('landscape:2').won,false);
+    assert.equal(hint.disabled,false);
 
     // Reduced motion keeps the same static win card and reward without
     // particles or animated classes.

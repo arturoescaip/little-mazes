@@ -1,5 +1,6 @@
 import { generateMaze, createGame, moveBy, moveToward, canGrabExplorer, LEVELS, PLAYER_RADIUS, dimensionsForLevel, snapshotGame, restoreGame } from './maze.js';
 import { playConfetti } from './celebration.js';
+import { HintCoach } from './hints.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('maze'), ctx = canvas.getContext('2d');
@@ -72,6 +73,72 @@ function saveGames() {
 }
 
 let game, pointer = null, finger = null, grabOffset = null;
+const hintButton = $('hint-button');
+let coach = null, hintPath = [], hintTimer = null, hintSuggested = false;
+
+function updateHintButton() {
+  hintButton.disabled = game.won;
+  hintButton.classList.toggle('is-active', hintPath.length > 1);
+  hintButton.classList.toggle('is-suggested', hintSuggested);
+  hintButton.setAttribute('aria-pressed', String(hintPath.length > 1));
+  hintButton.setAttribute('aria-label', hintPath.length > 1 ? 'Hide hint' : hintSuggested ? 'A hint is available' : 'Show a hint');
+}
+
+function stopHintMonitor() {
+  if (hintTimer !== null) clearInterval(hintTimer);
+  hintTimer = null;
+}
+
+function resetHintTracking() {
+  stopHintMonitor();
+  coach?.reset(game.player);
+  hintSuggested = false;
+}
+
+function resetHints() {
+  stopHintMonitor();
+  hintPath = [];
+  hintSuggested = false;
+  coach = game.won ? null : new HintCoach(game.maze, game.player);
+  updateHintButton();
+}
+
+function checkHintSuggestion() {
+  if (!coach || game.won || hintPath.length || document.visibilityState === 'hidden') return;
+  const suggested = coach.shouldSuggest(performance.now());
+  if (suggested !== hintSuggested) {
+    hintSuggested = suggested;
+    updateHintButton();
+  }
+}
+
+function noteHintAttempt() {
+  if (!coach || game.won) return;
+  if (hintPath.length) {
+    const index = hintPath.indexOf(game.player);
+    if (index >= 0 && index < hintPath.length - 1) {
+      hintPath = hintPath.slice(index);
+      return;
+    }
+    // A hint disappears when followed to its end or when the child chooses
+    // a different passage. It never extends itself automatically.
+    hintPath = [];
+    resetHintTracking();
+    updateHintButton();
+  }
+  coach.noteAttempt(game.player, performance.now());
+  if (hintTimer === null) hintTimer = setInterval(checkHintSuggestion, 1000);
+  checkHintSuggestion();
+}
+
+function toggleHint() {
+  if (pointer !== null || game.won || !coach) return;
+  hintPath = hintPath.length ? [] : coach.route(game.player);
+  resetHintTracking();
+  updateHintButton();
+  if (hintPath.length) vibrate(12);
+  draw();
+}
 let ownerType = null;
 const contacts = new Set();
 const ignoredContacts = new Set();
@@ -143,6 +210,7 @@ function openMaze(mode = 'resume') {
     game = createGame(generateMaze(cols, rows, difficulty));
   } else game = saved;
   games.set(key, game);
+  resetHints();
   $('win').hidden = !game.won;
   syncLevel();
   fitBoard();
@@ -162,6 +230,39 @@ function star(x, y, outer, inner) {
     if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
   }
   ctx.closePath();
+}
+
+function drawHint() {
+  if (hintPath.length < 2 || game.won) return;
+  // Gold dotted breadcrumbs stand out above the mint trail, including
+  // when the correct direction is to backtrack. The tip stays in its cell.
+  const points = hintPath.map(center);
+  ctx.beginPath();
+  ctx.moveTo(...points[0]);
+  for (const point of points.slice(1)) ctx.lineTo(...point);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.setLineDash([]);
+  ctx.strokeStyle = '#fff2bb';
+  ctx.lineWidth = .27;
+  ctx.stroke();
+  ctx.setLineDash([.08, .19]);
+  ctx.strokeStyle = '#bb7813';
+  ctx.lineWidth = .15;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const [x,y] = points.at(-1), [prevX,prevY] = points.at(-2);
+  const dx = x - prevX, dy = y - prevY;
+  ctx.beginPath();
+  ctx.moveTo(x + dx*.23, y + dy*.23);
+  ctx.lineTo(x - dx*.19 - dy*.22, y - dy*.19 + dx*.22);
+  ctx.lineTo(x - dx*.19 + dy*.22, y - dy*.19 - dx*.22);
+  ctx.closePath();
+  ctx.fillStyle = '#bb7813';
+  ctx.fill();
+  ctx.strokeStyle = '#fff2bb';
+  ctx.lineWidth = .035;
+  ctx.stroke();
 }
 
 function draw() {
@@ -210,6 +311,8 @@ function draw() {
     ctx.strokeStyle = held ? '#69bc91' : '#aad8bc'; ctx.lineWidth = held ? .30 : .24; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
   }
 
+  drawHint();
+
   ctx.strokeStyle = '#35594e'; ctx.lineWidth = wall / unit; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.beginPath();
   for (let i = 0; i < walls.length; i++) {
@@ -254,6 +357,8 @@ function draw() {
 }
 
 function afterMove() {
+  if (game.won) resetHints();
+  else noteHintAttempt();
   draw();
   if (!game.won) return;
   prefs.score++;
@@ -296,7 +401,7 @@ function startDrag(event) {
   try { canvas.setPointerCapture(pointer); } catch { /* Document listeners are the fallback. */ }
   prevent(event);
   if (event.pointerType === 'touch') vibrate(12);
-  if (direct && moveToward(game, p)) afterMove(); else draw();
+  if (direct && moveToward(game, p)) afterMove(); else { noteHintAttempt(); draw(); }
 }
 // Include the small frame around the maze as well as the canvas, so a
 // player near a maze edge is still easy to grab.
@@ -310,7 +415,7 @@ function drag(event) {
     finger = point(sample);
     moved = moveToward(game, {x: finger.x + grabOffset.x, y: finger.y + grabOffset.y}) || moved;
   }
-  if (moved) afterMove(); else draw();
+  if (moved) afterMove(); else { noteHintAttempt(); draw(); }
 }
 function releaseOwner(id) {
   if (pointer !== id) return;
@@ -441,9 +546,10 @@ function resetInput() {
 }
 canvas.addEventListener('keydown', event => {
   const direction = { ArrowUp: [0,-1], ArrowRight: [1,0], ArrowDown: [0,1], ArrowLeft: [-1,0] }[event.key];
-  if (!direction || pointer !== null) return;
+  if (!direction || pointer !== null || game.won) return;
   event.preventDefault();
-  if (moveBy(game, ...direction)) { afterMove(); saveGames(); }
+  if (moveBy(game, ...direction)) { afterMove(); if (!game.won) saveGames(); }
+  else noteHintAttempt();
 });
 
 function changeLevel(delta) {
@@ -456,14 +562,15 @@ function changeLevel(delta) {
 }
 $('level-down').addEventListener('click', () => changeLevel(-1));
 $('level-up').addEventListener('click', () => changeLevel(1));
+hintButton.addEventListener('click', toggleHint);
 $('restart').addEventListener('click', () => { if (pointer === null) openMaze('restart'); });
 $('new-maze').addEventListener('click', () => { if (pointer === null) openMaze('new'); });
 $('next').addEventListener('click', () => { if (pointer === null) { openMaze('new'); canvas.focus({ preventScroll: true }); } });
 landscape.addEventListener('change', () => { resetInput(); openMaze(); });
-window.addEventListener('blur', resetInput);
-window.addEventListener('pagehide', () => { resetInput(); stopCelebration(); });
+window.addEventListener('blur', () => { resetInput(); resetHintTracking(); updateHintButton(); });
+window.addEventListener('pagehide', () => { resetInput(); stopCelebration(); resetHintTracking(); updateHintButton(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { resetInput(); stopCelebration(); }
+  if (document.visibilityState === 'hidden') { resetInput(); stopCelebration(); resetHintTracking(); updateHintButton(); }
 });
 reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) stopCelebration(); });
 const observer = new ResizeObserver(() => { fitBoard(); draw(); });
@@ -473,7 +580,7 @@ openMaze();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.9';
+  connection.textContent = 'Ready for offline play · v0.10';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {

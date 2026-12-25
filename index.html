@@ -37,6 +37,9 @@
           </button>
         </div>
         <div class="actions" role="group" aria-label="Maze actions">
+          <button class="secondary icon-button hint-button" id="hint-button" type="button" aria-label="Show a hint" aria-pressed="false">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="bulb" d="M8.5 17v-1.2a6.2 6.2 0 1 1 7 0V17zM9.5 20h5M11 22h2"/><path d="M3.5 7 2 6M20.5 7 22 6M4 14l-1.5 1M20 14l1.5 1"/></svg>
+          </button>
           <button class="secondary icon-button" id="restart" type="button" aria-label="Restart same maze">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2.4 6M3 11V4m0 7h7"/></svg>
           </button>
@@ -66,7 +69,7 @@
         <span class="hint-star" aria-hidden="true">★</span>
       </div>
     </section>
-    <footer><span class="connection" id="connection" role="status">Preparing offline play… · v0.9</span></footer>
+    <footer><span class="connection" id="connection" role="status">Preparing offline play… · v0.10</span></footer>
   </main>
   <canvas id="confetti" class="confetti" width="1" height="1" aria-hidden="true" hidden></canvas>
   <script type="module" src="./app.js"></script>
