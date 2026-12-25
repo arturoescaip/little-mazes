@@ -1,10 +1,11 @@
-import { generateMaze, createGame, moveBy, moveToward, cellAt, LEVELS, PLAYER_RADIUS } from './maze.js';
+import { generateMaze, createGame, moveBy, moveToward, cellAt, LEVELS, PLAYER_RADIUS, dimensionsForLevel, snapshotGame, restoreGame } from './maze.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('maze'), ctx = canvas.getContext('2d');
-const levelButtons = [...document.querySelectorAll('.level-button')];
+const boardArea = $('board-area'), boardWrap = $('board-wrap');
+const landscape = window.matchMedia('(orientation: landscape) and (min-width: 520px)');
 const preferencesKey = 'little-mazes.preferences.v1';
-
+const gamesKey = 'little-mazes.games.v1';
 
 function loadPreferences() {
   try {
@@ -23,19 +24,81 @@ function savePreferences() {
 }
 
 $('score').textContent = prefs.score;
+
+function loadGames() {
+  const result = new Map();
+  try {
+    const saved = JSON.parse(localStorage.getItem(gamesKey) || '{}');
+    for (const [key, snapshot] of Object.entries(saved)) {
+      const match = /^(portrait|landscape):([1-5])$/.exec(key);
+      if (!match) continue;
+      const game = restoreGame(snapshot), size = LEVELS[Number(match[2]) - 1].size;
+      if (!game || game.maze.rows !== size) continue;
+      if (match[1] === 'portrait' ? game.maze.cols !== size : game.maze.cols <= size) continue;
+      result.set(key, game);
+    }
+  } catch { /* An absent or invalid save never blocks play. */ }
+  return result;
+}
+const games = loadGames();
+
+function saveGames() {
+  try {
+    localStorage.setItem(gamesKey, JSON.stringify(Object.fromEntries(
+      [...games].map(([key, game]) => [key, snapshotGame(game)])
+    )));
+  } catch { /* The session still retains progress if storage is unavailable. */ }
+}
+
 let game, pointer = null, finger = null;
-let layout = { size: 1, margin: 1, unit: 1 };
+let layout = { width: 1, height: 1, offsetX: 0, offsetY: 0, unit: 1 };
 
-function freshMaze(regenerate = true) {
-  const { size, difficulty } = LEVELS[prefs.level - 1];
-  if (regenerate || !game) game = createGame(generateMaze(size, size, difficulty));
-  else game = createGame(game.maze);
-  if (pointer !== null && canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
+function fitBoard() {
+  if (!game) return;
+  const ratio = game.maze.cols / game.maze.rows;
+  canvas.style.aspectRatio = String(ratio);
+  // The landscape board area is the entire remaining grid row. Fit square
+  // cells inside it without pushing the toolbar or footer off screen.
+  let width = '';
+  if (landscape.matches && boardArea.clientWidth && boardArea.clientHeight) {
+    const computed = window.getComputedStyle(boardWrap);
+    const px = parseFloat(computed.paddingLeft) + parseFloat(computed.paddingRight);
+    const py = parseFloat(computed.paddingTop) + parseFloat(computed.paddingBottom);
+    const innerWidth = Math.min(boardArea.clientWidth - px, (boardArea.clientHeight - py) * ratio);
+    width = Math.max(1, Math.floor(innerWidth + px)) + 'px';
+  }
+  if (boardWrap.style.width !== width) boardWrap.style.width = width;
+}
+
+function syncLevel() {
+  $('level-number').textContent = prefs.level;
+  $('level-indicator').setAttribute('aria-label', 'Difficulty ' + prefs.level + ' of ' + LEVELS.length);
+  [...$('level-bars').children].forEach((bar, i) => bar.classList.toggle('filled', i < prefs.level));
+  $('level-down').disabled = prefs.level === 1;
+  $('level-up').disabled = prefs.level === LEVELS.length;
+}
+
+function openMaze(mode = 'resume') {
+  // Each level and orientation has its own game. Changing controls only
+  // swaps references; restarting or shuffling replaces just the active one.
+  const oldPointer = pointer;
   pointer = null; finger = null;
-  $('win').hidden = true;
-  for (const button of levelButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.level) === prefs.level));
-
+  if (oldPointer !== null && canvas.hasPointerCapture(oldPointer)) canvas.releasePointerCapture(oldPointer);
+  const horizontal = landscape.matches;
+  const key = (horizontal ? 'landscape:' : 'portrait:') + prefs.level;
+  const saved = games.get(key);
+  if (mode === 'restart' && saved) game = createGame(saved.maze);
+  else if (mode === 'new' || !saved) {
+    const aspect = boardArea.clientHeight > 0 ? boardArea.clientWidth / boardArea.clientHeight : 1.7;
+    const { cols, rows, difficulty } = dimensionsForLevel(prefs.level, horizontal, aspect);
+    game = createGame(generateMaze(cols, rows, difficulty));
+  } else game = saved;
+  games.set(key, game);
+  $('win').hidden = !game.won;
+  syncLevel();
+  fitBoard();
   draw();
+  saveGames();
 }
 
 function center(index) {
@@ -55,20 +118,22 @@ function star(x, y, outer, inner) {
 function draw() {
   if (!game) return;
   canvas.classList.toggle("is-dragging", pointer !== null && !game.won);
-  const width = canvas.clientWidth;
-  if (width <= 0) return;
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  if (width <= 0 || height <= 0) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const pixels = Math.round(width * dpr);
-  if (canvas.width !== pixels || canvas.height !== pixels) canvas.width = canvas.height = pixels;
+  const pixelsWide = Math.round(width * dpr), pixelsHigh = Math.round(height * dpr);
+  if (canvas.width !== pixelsWide || canvas.height !== pixelsHigh) {
+    canvas.width = pixelsWide; canvas.height = pixelsHigh;
+  }
   const { cols, rows, walls, start, goal } = game.maze;
-  const scale = canvas.width / width;
-  const wall = Math.max(1.2, Math.min(5.5, width / cols * .085));
+  const wall = Math.max(1.2, Math.min(5.5, width / cols * .085, height / rows * .085));
   const margin = wall * .6;
-  const unit = (width - margin * 2) / cols;
-  layout = { size: width, margin, unit };
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  ctx.clearRect(0, 0, width, width);
-  ctx.translate(margin, margin);
+  const unit = Math.min((width - margin * 2) / cols, (height - margin * 2) / rows);
+  const offsetX = (width - unit * cols) / 2, offsetY = (height - unit * rows) / 2;
+  layout = { width, height, offsetX, offsetY, unit };
+  ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.translate(offsetX, offsetY);
   ctx.scale(unit, unit);
   ctx.fillStyle = '#fefcf3';
   ctx.fillRect(0, 0, cols, rows);
@@ -142,6 +207,7 @@ function afterMove() {
   if (!game.won) return;
   prefs.score++;
   savePreferences();
+  saveGames();
   $('score').textContent = prefs.score;
   vibrate([25, 35, 25]);
   $('win').hidden = false;
@@ -154,8 +220,8 @@ function vibrate(pattern) {
 
 function point(event) {
   const r = canvas.getBoundingClientRect();
-  return { x: ((event.clientX - r.left) * layout.size / r.width - layout.margin) / layout.unit,
-    y: ((event.clientY - r.top) * layout.size / r.height - layout.margin) / layout.unit };
+  return { x: ((event.clientX - r.left) * layout.width / r.width - layout.offsetX) / layout.unit,
+    y: ((event.clientY - r.top) * layout.height / r.height - layout.offsetY) / layout.unit };
 }
 canvas.addEventListener('pointerdown', event => {
   if (game.won || pointer !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
@@ -187,34 +253,39 @@ canvas.addEventListener('pointerup', event => {
   release(event);
 });
 function release(event) {
-  if (pointer === event.pointerId) { pointer = null; finger = null; draw(); }
+  if (pointer === event.pointerId) { pointer = null; finger = null; draw(); saveGames(); }
 }
 for (const type of ['pointercancel', 'lostpointercapture']) canvas.addEventListener(type, release);
 canvas.addEventListener('keydown', event => {
   const direction = { ArrowUp: [0,-1], ArrowRight: [1,0], ArrowDown: [0,1], ArrowLeft: [-1,0] }[event.key];
   if (!direction) return;
   event.preventDefault();
-  if (moveBy(game, ...direction)) afterMove();
+  if (moveBy(game, ...direction)) { afterMove(); saveGames(); }
 });
 
-for (const button of levelButtons) {
-  button.addEventListener('click', () => {
-    const level = Number(button.dataset.level);
-    if (level === prefs.level) return;
-    prefs.level = level;
-    savePreferences();
-    freshMaze();
-  });
+function changeLevel(delta) {
+  const next = prefs.level + delta;
+  if (next < 1 || next > LEVELS.length) return;
+  prefs.level = next;
+  savePreferences();
+  openMaze();
 }
-$('restart').addEventListener('click', () => freshMaze(false));
-$('new-maze').addEventListener('click', () => freshMaze());
-$('next').addEventListener('click', () => { freshMaze(); canvas.focus({ preventScroll: true }); });
-new ResizeObserver(draw).observe(canvas);
-freshMaze();
+$('level-down').addEventListener('click', () => changeLevel(-1));
+$('level-up').addEventListener('click', () => changeLevel(1));
+$('restart').addEventListener('click', () => openMaze('restart'));
+$('new-maze').addEventListener('click', () => openMaze('new'));
+$('next').addEventListener('click', () => { openMaze('new'); canvas.focus({ preventScroll: true }); });
+landscape.addEventListener('change', () => openMaze());
+window.addEventListener('pagehide', saveGames);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGames(); });
+const observer = new ResizeObserver(() => { fitBoard(); draw(); });
+observer.observe(boardArea);
+observer.observe(canvas);
+openMaze();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.3';
+  connection.textContent = 'Ready for offline play · v0.4';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {

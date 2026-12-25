@@ -265,3 +265,61 @@ export function moveToward(game, target) {
   }
   return moved;
 }
+
+// A rectangular landscape board uses the same cell height as its portrait
+// difficulty, adding columns to fill the available space.
+export function dimensionsForLevel(level, landscape, aspect = 1) {
+  const { size, difficulty } = LEVELS[level - 1];
+  const ratio = Number.isFinite(aspect) ? Math.max(1.25, Math.min(2.7, aspect)) : 1.7;
+  const cols = landscape ? Math.min(40, Math.max(size + 1, Math.round(size * ratio))) : size;
+  return { cols, rows: size, difficulty };
+}
+
+export function snapshotGame(game) {
+  return {
+    maze: { ...game.maze, walls: Array.from(game.maze.walls) },
+    player: game.player,
+    position: { ...game.position },
+    trail: [...game.trail],
+    won: game.won,
+  };
+}
+
+// Treat browser storage as untrusted input. Restore only coherent mazes and
+// positions; invalid/missing saves are regenerated without affecting others.
+export function restoreGame(snapshot) {
+  try {
+    const { maze: data, player, position, trail, won } = snapshot;
+    const { cols, rows, start, goal, walls } = data;
+    if (![cols, rows].every(n => Number.isInteger(n) && n >= 2 && n <= 40)) return null;
+    const count = cols * rows;
+    const validCell = n => Number.isInteger(n) && n >= 0 && n < count;
+    if (!validCell(start) || !validCell(goal) || start === goal || !validCell(player)) return null;
+    if (!Array.isArray(walls) || walls.length !== count || !walls.every(w => Number.isInteger(w) && w >= 0 && w <= 15)) return null;
+    if (!Array.isArray(trail) || !trail.length || trail.length > count || trail[0] !== start || trail.at(-1) !== player || !trail.every(validCell) || new Set(trail).size !== trail.length) return null;
+    if (typeof won !== 'boolean' || !position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return null;
+    const maze = { cols, rows, start, goal, walls: Uint8Array.from(walls) };
+    let passages = 0;
+    for (let i = 0; i < count; i++) {
+      const x = i % cols, y = Math.floor(i / cols);
+      for (const { dx, dy, wall, opposite } of DIRECTIONS) {
+        const nx = x + dx, ny = y + dy;
+        const open = !(maze.walls[i] & wall);
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) {
+          if (open) return null;
+        } else {
+          if (open !== !(maze.walls[ny * cols + nx] & opposite)) return null;
+          if (open) passages++;
+        }
+      }
+    }
+    if (passages !== 2 * (count - 1) || distances(maze).some(d => d < 0)) return null;
+    for (let i = 1; i < trail.length; i++) if (!neighbors(maze, trail[i - 1]).includes(trail[i])) return null;
+    if (cellAt(maze, position) !== player || !canOccupy(maze, position)) return null;
+    const target = center(maze, goal);
+    if (won !== (player === goal && Math.hypot(position.x - target.x, position.y - target.y) <= .38)) return null;
+    return { maze, player, position: { ...position }, trail: [...trail], won };
+  } catch {
+    return null;
+  }
+}

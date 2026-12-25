@@ -186,3 +186,35 @@ test('drag moving left to an exact cell boundary does not enter early', () => {
   assert.equal(moveToward(game, {x:.9,y:.5}), true);
   assert.equal(game.player, 0);
 });
+
+test('landscape dimensions scale to the viewport without stretching cells', async () => {
+  const { dimensionsForLevel } = await import('../maze.js');
+  for(let level=1;level<=5;level++) {
+    const square=dimensionsForLevel(level,false,2.6);
+    const phone=dimensionsForLevel(level,true,2.45);
+    const tablet=dimensionsForLevel(level,true,1.55);
+    assert.equal(square.cols,square.rows);
+    assert.ok(phone.cols > tablet.cols && tablet.cols > square.cols);
+    assert.equal(phone.rows,square.rows);
+    assert.ok(phone.cols<=40);
+    const maze=generateMaze(phone.cols,phone.rows,phone.difficulty,seeded(level));
+    assert.ok(distances(maze).every(d=>d>=0));
+  }
+});
+
+test('game snapshots preserve walls, fractional position, trail, and completion', async () => {
+  const { snapshotGame, restoreGame } = await import('../maze.js');
+  const maze=generateMaze(12,7,'hard',seeded(10)), game=createGame(maze);
+  const path=solve(maze);
+  for(const next of path.slice(1,4)) moveTo(game,next);
+  moveToward(game,{x:game.position.x+.05,y:game.position.y+.07});
+  const serialized=JSON.parse(JSON.stringify(snapshotGame(game)));
+  assert.deepEqual(restoreGame(serialized),game);
+  for(const next of path.slice(4)) moveTo(game,next);
+  assert.equal(game.won,true);
+  assert.deepEqual(restoreGame(snapshotGame(game)),game);
+  assert.equal(restoreGame({...serialized,player:-1}),null);
+  assert.equal(restoreGame({...serialized,position:{x:-1,y:0}}),null);
+  assert.equal(restoreGame({...serialized,trail:[maze.goal]}),null);
+  assert.equal(restoreGame({...serialized,maze:{...serialized.maze,walls:[]}}),null);
+});
