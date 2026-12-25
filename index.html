@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f9f5ea">
+  <meta name="description" content="A little adventure through a new maze every time.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./assets/icon-192.png">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+  <title>Little Mazes</title>
+</head>
+<body>
+  <main class="app">
+    <header class="top">
+      <div class="brand">
+        <img src="./assets/icon-192.png" width="54" height="54" alt="">
+        <div><h1>Little Mazes</h1><p>Find your way to the star!</p></div>
+      </div>
+      <button class="secondary settings-button" id="settings-toggle" type="button" aria-expanded="false" aria-controls="settings" aria-label="Settings">⚙ <span>Settings</span></button>
+    </header>
+    <section class="settings" id="settings" hidden aria-label="Maze settings">
+      <div class="field">
+        <label for="size">Maze size</label>
+        <select id="size">
+          <option value="5">5 × 5</option><option value="7">7 × 7</option>
+          <option value="9">9 × 9</option><option value="12">12 × 12</option>
+          <option value="15">15 × 15</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="difficulty">Difficulty</label>
+        <select id="difficulty">
+          <option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option>
+        </select>
+      </div>
+      <button id="apply" class="primary" type="button">Make maze</button>
+    </section>
+    <section class="game" aria-label="Maze game">
+      <div class="game-info">
+        <div class="level" id="level">Easy · 5 × 5</div>
+        <div class="score"><span aria-hidden="true">★</span><strong id="score">0</strong><span> solved</span></div>
+      </div>
+      <div class="board-wrap">
+        <canvas id="maze" tabindex="0" role="application" aria-label="Maze. Drag the green explorer to the gold star, or use arrow keys." aria-describedby="hint"></canvas>
+        <div id="win" class="win" hidden role="status" aria-live="polite">
+          <div class="win-card">
+            <span class="big-star" aria-hidden="true">★</span>
+            <h2>Great job!</h2><p>You found the star!</p>
+            <button id="next" class="primary" type="button">Next maze <span aria-hidden="true">→</span></button>
+          </div>
+        </div>
+      </div>
+      <div class="hint" id="hint"><span class="dot"></span> Drag your explorer to the star.</div>
+      <div class="actions">
+        <button class="secondary" id="restart" type="button">↺ Restart</button>
+        <button class="primary" id="new-maze" type="button">New maze <span aria-hidden="true">→</span></button>
+      </div>
+    </section>
+    <footer><span class="connection" id="connection" role="status">Preparing offline play…</span></footer>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

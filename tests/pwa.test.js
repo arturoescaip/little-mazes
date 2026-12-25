@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, access } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
+
+const root = new URL('../', import.meta.url);
+const scope = 'https://example.test/little-mazes/';
+
+test('manifest paths and service worker cache support repository subpaths and offline navigation', async () => {
+  const manifest = JSON.parse(await readFile(new URL('manifest.webmanifest', root), 'utf8'));
+  assert.equal(new URL(manifest.start_url, scope).href, scope);
+  assert.equal(manifest.display, 'standalone');
+  for (const icon of manifest.icons) await access(new URL(icon.src, root));
+  const handlers = {}, entries = new Map(), removed = [];
+  let claimed = false, networkCalls = 0;
+  const keyFor = request => new URL(typeof request === 'string' ? request : request.url, scope).href;
+  const cache = {
+    async addAll(requests) {
+      for (const request of requests) {
+        assert.equal(request.cache, 'reload');
+        const url = new URL(request.url);
+        const path = url.href.slice(scope.length) || 'index.html';
+        const content = await readFile(new URL(path, root));
+        entries.set(url.href, content);
+      }
+    },
+    async match(request) { return entries.get(keyFor(request)); }
+  };
+  const source = await readFile(new URL('sw.js', root), 'utf8');
+  runInNewContext(source, {
+    URL,
+    Request: class { constructor(path, options) { this.url = new URL(path, scope).href; this.cache = options.cache; } },
+    self: { registration: { scope }, addEventListener: (name, fn) => handlers[name] = fn, clients: { claim: () => { claimed = true; } } },
+    caches: { open: async () => cache, keys: async () => ['unrelated', 'little-mazes-' + scope + '-v0'], delete: async key => { removed.push(key); } },
+    fetch: async () => { networkCalls++; throw new Error('offline'); },
+  });
+  const wait = async name => { let promise; handlers[name]({ waitUntil: p => promise = p }); await promise; };
+  await wait('install');
+  await wait('activate');
+  assert.equal(claimed, true);
+  assert.deepEqual(removed, ['little-mazes-' + scope + '-v0']);
+  const offlineFetch = async (path, mode) => {
+    let response;
+    handlers.fetch({ request: { url: new URL(path, scope).href, method: 'GET', mode }, respondWith(p) { response = p; } });
+    return response;
+  };
+  assert.match(String(await offlineFetch('./', 'navigate')), /Little Mazes/);
+  assert.match(String(await offlineFetch('./maze.js', 'cors')), /generateMaze/);
+  assert.match(String(await offlineFetch('./app.js', 'cors')), /freshMaze/);
+  for (const path of ['./styles.css', './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png']) {
+    assert.ok((await offlineFetch(path, 'cors')).length > 0);
+  }
+  assert.equal(networkCalls, 0);
+});
