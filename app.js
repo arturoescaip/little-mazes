@@ -1,4 +1,4 @@
-import { generateMaze, createGame, moveBy, moveToward, cellAt, LEVELS, PLAYER_RADIUS, dimensionsForLevel, snapshotGame, restoreGame } from './maze.js';
+import { generateMaze, createGame, moveBy, moveToward, canGrabExplorer, LEVELS, PLAYER_RADIUS, dimensionsForLevel, snapshotGame, restoreGame } from './maze.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('maze'), ctx = canvas.getContext('2d');
@@ -50,7 +50,7 @@ function saveGames() {
   } catch { /* The session still retains progress if storage is unavailable. */ }
 }
 
-let game, pointer = null, finger = null;
+let game, pointer = null, finger = null, grabOffset = null;
 let layout = { width: 1, height: 1, offsetX: 0, offsetY: 0, unit: 1 };
 
 function fitBoard() {
@@ -82,7 +82,7 @@ function openMaze(mode = 'resume') {
   // Each level and orientation has its own game. Changing controls only
   // swaps references; restarting or shuffling replaces just the active one.
   const oldPointer = pointer;
-  pointer = null; finger = null;
+  pointer = null; finger = null; grabOffset = null;
   if (oldPointer !== null && canvas.hasPointerCapture(oldPointer)) canvas.releasePointerCapture(oldPointer);
   const horizontal = landscape.matches;
   const key = (horizontal ? 'landscape:' : 'portrait:') + prefs.level;
@@ -223,19 +223,27 @@ function point(event) {
   return { x: ((event.clientX - r.left) * layout.width / r.width - layout.offsetX) / layout.unit,
     y: ((event.clientY - r.top) * layout.height / r.height - layout.offsetY) / layout.unit };
 }
-canvas.addEventListener('pointerdown', event => {
+function startDrag(event) {
   if (game.won || pointer !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
   const p = point(event);
-  const close = Math.hypot(p.x - game.position.x, p.y - game.position.y) <= .75;
-  if (cellAt(game.maze, p) !== game.player && !close) return;
+  if (!canGrabExplorer(game, p, layout.unit, event.pointerType)) return;
+  // An on-character touch tracks the finger as before. An indirect grab
+  // preserves the initial offset so a finger near or beyond a wall never
+  // makes the explorer jump to the wrong cell or drift on a simple tap.
+  const direct = event.pointerType === 'mouse' ||
+    Math.hypot(p.x - game.position.x, p.y - game.position.y) <= PLAYER_RADIUS + .12;
+  grabOffset = direct ? {x:0,y:0} : {
+    x: game.position.x - p.x, y: game.position.y - p.y,
+  };
   pointer = event.pointerId; finger = p;
   canvas.setPointerCapture(pointer);
   event.preventDefault();
-  // Put the explorer under the finger, not at the cell center.
   if (event.pointerType === 'touch') vibrate(12);
-  if (moveToward(game, p)) afterMove(); else draw();
-});
-
+  if (direct && moveToward(game, p)) afterMove(); else draw();
+}
+// Include the small frame around the maze as well as the canvas, so a
+// player near a maze edge is still easy to grab.
+boardWrap.addEventListener('pointerdown', startDrag);
 function drag(event) {
   if (pointer !== event.pointerId || game.won) return;
   const samples = event.getCoalescedEvents?.() || [];
@@ -243,7 +251,7 @@ function drag(event) {
   for (const sample of [...samples, event]) {
     if (game.won) break;
     finger = point(sample);
-    moved = moveToward(game, finger) || moved;
+    moved = moveToward(game, {x: finger.x + grabOffset.x, y: finger.y + grabOffset.y}) || moved;
   }
   if (moved) afterMove(); else draw();
 }
@@ -253,7 +261,7 @@ canvas.addEventListener('pointerup', event => {
   release(event);
 });
 function release(event) {
-  if (pointer === event.pointerId) { pointer = null; finger = null; draw(); saveGames(); }
+  if (pointer === event.pointerId) { pointer = null; finger = null; grabOffset = null; draw(); saveGames(); }
 }
 for (const type of ['pointercancel', 'lostpointercapture']) canvas.addEventListener(type, release);
 canvas.addEventListener('keydown', event => {
@@ -285,7 +293,7 @@ openMaze();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.4';
+  connection.textContent = 'Ready for offline play · v0.5';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {

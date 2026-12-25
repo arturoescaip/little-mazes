@@ -218,3 +218,19 @@ test('game snapshots preserve walls, fractional position, trail, and completion'
   assert.equal(restoreGame({...serialized,trail:[maze.goal]}),null);
   assert.equal(restoreGame({...serialized,maze:{...serialized.maze,walls:[]}}),null);
 });
+
+
+test('touch grab has a generous physical minimum without shrinking on dense mazes', async () => {
+  const { canGrabExplorer, MIN_TOUCH_GRAB_RADIUS_PX } = await import('../maze.js');
+  const game = createGame(generateMaze(16,16,'hard',seeded(7)));
+  assert.equal(MIN_TOUCH_GRAB_RADIUS_PX,36);
+  for(const unit of [12,18,24,32,42]) {
+    const near={x:game.position.x+35/unit,y:game.position.y};
+    assert.ok(canGrabExplorer(game,near,unit,'touch'));
+    const far={x:game.position.x+Math.max(37/unit,.91),y:game.position.y};
+    assert.equal(canGrabExplorer(game,far,unit,'touch'),false);
+  }
+  assert.equal(canGrabExplorer(game,{x:1.5,y:.5},24,'mouse'),false);
+  assert.ok(canGrabExplorer(game,{x:1.5,y:.5},24,'touch'));
+  assert.equal(canGrabExplorer(game,{x:NaN,y:0},24,'touch'),false);
+});

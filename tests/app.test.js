@@ -66,7 +66,7 @@ test('one-row difficulty controls, continuous touch, independent saved progress,
     assert.ok(rects.some(r=>r.w===5 && r.h===5));
 
     const initial=saved('portrait:1');
-    canvas.fire('pointerdown',finger(.5,.5,5,5));
+    wrap.fire('pointerdown',finger(.5,.5,5,5));
     assert.ok(arcs.some(a=>a.r===.45),'held explorer shows halo immediately');
     assert.equal(canvas.dragging,true);
     assert.deepEqual(vibration,[12]);
@@ -90,6 +90,21 @@ test('one-row difficulty controls, continuous touch, independent saved progress,
     assert.equal(elements['level-number'].textContent,5);
     assert.equal(elements['level-up'].disabled,true);
     assert.ok(rects.some(r=>r.w===16 && r.h===16));
+    // On the hardest portrait maze, a grab beyond the neighboring cell
+    // still selects the explorer while keeping its position unchanged.
+    const hardBefore=saved('portrait:5');
+    wrap.fire('pointerdown',finger(1.70,.50,16,16));
+    assert.equal(canvas.dragging,true);
+    assert.ok(arcs.some(a=>a.r===.27 && a.x===.5 && a.y===.5),'nearby grab does not jump');
+    canvas.fire('pointerup',finger(1.70,.50,16,16));
+    assert.deepEqual(saved('portrait:5'),hardBefore,'tapping nearby does not move the explorer');
+    wrap.fire('pointerdown',finger(1.70,.50,16,16));
+    canvas.fire('pointermove',finger(1.82,.56,16,16));
+    canvas.fire('pointerup',finger(1.82,.56,16,16));
+    const hardAfter=saved('portrait:5');
+    assert.ok(Math.abs(hardAfter.position.x-.62)<1e-8 && Math.abs(hardAfter.position.y-.56)<1e-8,'off-center drag retains the finger offset');
+    wrap.fire('pointerdown',finger(3.5,.50,16,16));
+    assert.equal(canvas.dragging,false,'touching far away does not select the explorer');
     for(let i=0;i<3;i++)elements['level-down'].fire('click');
     assert.deepEqual(saved('portrait:2'),level2);
 
@@ -102,7 +117,7 @@ test('one-row difficulty controls, continuous touch, independent saved progress,
     assert.ok(rects.some(r=>r.w===horizontal.maze.cols && r.h===7));
     assert.ok(canvas.clientWidth <= area.clientWidth && canvas.clientHeight <= area.clientHeight);
     const cols=horizontal.maze.cols;
-    canvas.fire('pointerdown',finger(.5,.5,cols,7));
+    wrap.fire('pointerdown',finger(.5,.5,cols,7));
     canvas.fire('pointermove',finger(.59,.61,cols,7));
     canvas.fire('pointerup',finger(.59,.61,cols,7));
     const horizontalProgress=saved('landscape:2');
