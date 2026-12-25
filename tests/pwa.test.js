@@ -12,7 +12,7 @@ test('manifest paths and service worker cache support repository subpaths and of
   assert.equal(manifest.display, 'standalone');
   for (const icon of manifest.icons) await access(new URL(icon.src, root));
   const handlers = {}, entries = new Map(), removed = [];
-  let claimed = false, networkCalls = 0;
+  let claimed = false, tookOver = false, networkCalls = 0;
   const keyFor = request => new URL(typeof request === 'string' ? request : request.url, scope).href;
   const cache = {
     async addAll(requests) {
@@ -30,12 +30,13 @@ test('manifest paths and service worker cache support repository subpaths and of
   runInNewContext(source, {
     URL,
     Request: class { constructor(path, options) { this.url = new URL(path, scope).href; this.cache = options.cache; } },
-    self: { registration: { scope }, addEventListener: (name, fn) => handlers[name] = fn, clients: { claim: () => { claimed = true; } } },
+    self: { registration: { scope }, addEventListener: (name, fn) => handlers[name] = fn, clients: { claim: () => { claimed = true; } }, skipWaiting: () => { tookOver = true; } },
     caches: { open: async () => cache, keys: async () => ['unrelated', 'little-mazes-' + scope + '-v0'], delete: async key => { removed.push(key); } },
     fetch: async () => { networkCalls++; throw new Error('offline'); },
   });
   const wait = async name => { let promise; handlers[name]({ waitUntil: p => promise = p }); await promise; };
   await wait('install');
+  assert.equal(tookOver, true);
   await wait('activate');
   assert.equal(claimed, true);
   assert.deepEqual(removed, ['little-mazes-' + scope + '-v0']);

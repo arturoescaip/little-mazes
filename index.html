@@ -18,49 +18,56 @@
     <header class="top">
       <div class="brand">
         <img src="./assets/icon-192.png" width="54" height="54" alt="">
-        <div><h1>Little Mazes</h1><p>Find your way to the star!</p></div>
+        <h1>Little Mazes</h1>
       </div>
-      <button class="secondary settings-button" id="settings-toggle" type="button" aria-expanded="false" aria-controls="settings" aria-label="Settings">⚙ <span>Settings</span></button>
+      <div class="score" aria-label="Mazes solved"><span aria-hidden="true">★</span><strong id="score">0</strong></div>
     </header>
-    <section class="settings" id="settings" hidden aria-label="Maze settings">
-      <div class="field">
-        <label for="size">Maze size</label>
-        <select id="size">
-          <option value="5">5 × 5</option><option value="7">7 × 7</option>
-          <option value="9">9 × 9</option><option value="12">12 × 12</option>
-          <option value="15">15 × 15</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="difficulty">Difficulty</label>
-        <select id="difficulty">
-          <option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option>
-        </select>
-      </div>
-      <button id="apply" class="primary" type="button">Make maze</button>
-    </section>
     <section class="game" aria-label="Maze game">
       <div class="game-info">
-        <div class="level" id="level">Easy · 5 × 5</div>
-        <div class="score"><span aria-hidden="true">★</span><strong id="score">0</strong><span> solved</span></div>
+        <div class="difficulty" role="group" aria-label="Difficulty, easiest to hardest">
+          <button type="button" class="level-button" data-level="1" aria-label="Difficulty 1, easiest" aria-pressed="false">
+            <span class="level-bars" aria-hidden="true"><i class="filled"></i><i class="empty"></i><i class="empty"></i><i class="empty"></i><i class="empty"></i></span><span aria-hidden="true">1</span>
+          </button>
+          <button type="button" class="level-button" data-level="2" aria-label="Difficulty 2" aria-pressed="false">
+            <span class="level-bars" aria-hidden="true"><i class="filled"></i><i class="filled"></i><i class="empty"></i><i class="empty"></i><i class="empty"></i></span><span aria-hidden="true">2</span>
+          </button>
+          <button type="button" class="level-button" data-level="3" aria-label="Difficulty 3" aria-pressed="false">
+            <span class="level-bars" aria-hidden="true"><i class="filled"></i><i class="filled"></i><i class="filled"></i><i class="empty"></i><i class="empty"></i></span><span aria-hidden="true">3</span>
+          </button>
+          <button type="button" class="level-button" data-level="4" aria-label="Difficulty 4" aria-pressed="false">
+            <span class="level-bars" aria-hidden="true"><i class="filled"></i><i class="filled"></i><i class="filled"></i><i class="filled"></i><i class="empty"></i></span><span aria-hidden="true">4</span>
+          </button>
+          <button type="button" class="level-button" data-level="5" aria-label="Difficulty 5, hardest" aria-pressed="false">
+            <span class="level-bars" aria-hidden="true"><i class="filled"></i><i class="filled"></i><i class="filled"></i><i class="filled"></i><i class="filled"></i></span><span aria-hidden="true">5</span>
+          </button>
+        </div>
       </div>
       <div class="board-wrap">
         <canvas id="maze" tabindex="0" role="application" aria-label="Maze. Drag the green explorer to the gold star, or use arrow keys." aria-describedby="hint"></canvas>
         <div id="win" class="win" hidden role="status" aria-live="polite">
           <div class="win-card">
             <span class="big-star" aria-hidden="true">★</span>
-            <h2>Great job!</h2><p>You found the star!</p>
-            <button id="next" class="primary" type="button">Next maze <span aria-hidden="true">→</span></button>
+            <h2>Yay!</h2>
+            <button id="next" class="primary" type="button" aria-label="Next maze"><span aria-hidden="true">→</span> Next</button>
           </div>
         </div>
       </div>
-      <div class="hint" id="hint"><span class="dot"></span> Drag your explorer to the star.</div>
+      <div class="hint" id="hint" aria-label="Drag the green explorer to the star">
+        <span class="tiny-explorer" aria-hidden="true"><i></i><i></i></span>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V10l1.5-.5 1.5.5 1.5-.2 2.5 1.6v3.7a4.5 4.5 0 0 1-4.5 4.5H10a4 4 0 0 1-3.4-1.9L3.8 13a1.5 1.5 0 0 1 2.5-1.6L8 13.5"/></svg>
+        <svg class="hint-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-5-5 5 5-5 5"/></svg>
+        <span class="hint-star" aria-hidden="true">★</span>
+      </div>
       <div class="actions">
-        <button class="secondary" id="restart" type="button">↺ Restart</button>
-        <button class="primary" id="new-maze" type="button">New maze <span aria-hidden="true">→</span></button>
+        <button class="secondary" id="restart" type="button" aria-label="Restart same maze">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2.4 6M3 11V4m0 7h7"/></svg> Again
+        </button>
+        <button class="primary" id="new-maze" type="button" aria-label="New maze">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h3c4 0 8 12 12 12h3m-4-4 4 4-4 4M3 18h3c1.5 0 3-1.7 4.5-4M15 8c1-1.2 2-2 3-2h3m-4-4 4 4-4 4"/></svg> New
+        </button>
       </div>
     </section>
-    <footer><span class="connection" id="connection" role="status">Preparing offline play…</span></footer>
+    <footer><span class="connection" id="connection" role="status">Preparing offline play… · v0.2</span></footer>
   </main>
   <script type="module" src="./app.js"></script>
 </body>

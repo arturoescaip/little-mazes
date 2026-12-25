@@ -4,9 +4,9 @@ A small, original maze game for kids that runs in a browser or as an installed i
 
 ## Play
 
-Drag the green explorer through the maze to the gold star. Walls block movement, and the trail disappears when you backtrack. Generate a new maze whenever you like, or restart the same maze. In Settings, choose a maze size (5×5 to 15×15) and difficulty (Easy, Medium, Hard). On a computer, focus the maze and use the arrow keys.
+Drag the green explorer smoothly with your finger through the maze to the gold star. The explorer slides along walls without crossing them, and the trail disappears when you backtrack. Generate a new maze whenever you like, or restart the same maze. Choose one of the five numbered difficulty buttons; they automatically select the maze size and complexity (5×5, 7×7, 9×9, 12×12, or 16×16). On a computer, focus the maze and use the arrow keys.
 
-Difficulty changes the maze generation style and exit placement; it is a heuristic rather than a precisely calibrated rating. Mazes are generated entirely on the device. Preferences and completed-maze count stay in local browser storage.
+Difficulty selects among candidate mazes based on solution length, turns, and wrong-turn branches. The five levels use progressively larger, more complex mazes. Difficulty is a heuristic, not a fixed rating. Mazes are generated entirely on the device. The chosen difficulty and completed-maze count stay in local browser storage. A highlighted explorer and touch marker show when it is being dragged. Haptics are optional and used only where the device/browser supports them.
 
 ## Development
 
@@ -17,7 +17,7 @@ npm test
 npm start
 ```
 
-Open http://localhost:8000. The service worker runs on localhost or HTTPS. For changes to cached assets, increment the cache version inside `sw.js`; close and reopen all app tabs to allow the new worker to activate.
+Open http://localhost:8000. The service worker runs on localhost or HTTPS. For changes to cached assets, increment the cache version inside `sw.js`; reload the app after the new worker has downloaded its cache to load the updated version.
 
 ## Deploy to GitHub Pages
 

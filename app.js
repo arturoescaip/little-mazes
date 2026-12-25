@@ -1,40 +1,40 @@
-import { generateMaze, createGame, moveBy, followSegment, cellAt } from './maze.js';
+import { generateMaze, createGame, moveBy, moveToward, cellAt, LEVELS, PLAYER_RADIUS } from './maze.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('maze'), ctx = canvas.getContext('2d');
-const sizeInput = $('size'), difficultyInput = $('difficulty');
+const levelButtons = [...document.querySelectorAll('.level-button')];
 const preferencesKey = 'little-mazes.preferences.v1';
-const sizes = [5, 7, 9, 12, 15];
+
 
 function loadPreferences() {
   try {
     const p = JSON.parse(localStorage.getItem(preferencesKey) || '{}');
+    // Preserve the previous score and migrate the old difficulty menu.
+    const legacyLevel = p.difficulty === 'hard' ? 5 : p.difficulty === 'medium' ? 3 : p.size > 5 ? 2 : 1;
     return {
-      size: sizes.includes(p.size) ? p.size : 5,
-      difficulty: ['easy', 'medium', 'hard'].includes(p.difficulty) ? p.difficulty : 'easy',
+      level: Number.isInteger(p.level) && p.level >= 1 && p.level <= LEVELS.length ? p.level : legacyLevel,
       score: Number.isSafeInteger(p.score) && p.score >= 0 ? p.score : 0,
     };
-  } catch { return { size: 5, difficulty: 'easy', score: 0 }; }
+  } catch { return { level: 1, score: 0 }; }
 }
 const prefs = loadPreferences();
 function savePreferences() {
   try { localStorage.setItem(preferencesKey, JSON.stringify(prefs)); } catch { /* Play still works. */ }
 }
 
-sizeInput.value = String(prefs.size);
-difficultyInput.value = prefs.difficulty;
 $('score').textContent = prefs.score;
-let game, pointer = null, previous = null;
+let game, pointer = null, finger = null;
 let layout = { size: 1, margin: 1, unit: 1 };
 
 function freshMaze(regenerate = true) {
-  if (regenerate || !game) game = createGame(generateMaze(prefs.size, prefs.size, prefs.difficulty));
+  const { size, difficulty } = LEVELS[prefs.level - 1];
+  if (regenerate || !game) game = createGame(generateMaze(size, size, difficulty));
   else game = createGame(game.maze);
   if (pointer !== null && canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
-  pointer = null; previous = null;
+  pointer = null; finger = null;
   $('win').hidden = true;
-  $('level').textContent = prefs.difficulty[0].toUpperCase() + prefs.difficulty.slice(1) + ' · ' + prefs.size + ' × ' + prefs.size;
-  $('hint').innerHTML = '<span class="dot"></span> Drag your explorer to the star.';
+  for (const button of levelButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.level) === prefs.level));
+
   draw();
 }
 
@@ -54,6 +54,7 @@ function star(x, y, outer, inner) {
 
 function draw() {
   if (!game) return;
+  canvas.classList.toggle("is-dragging", pointer !== null && !game.won);
   const width = canvas.clientWidth;
   if (width <= 0) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -61,7 +62,7 @@ function draw() {
   if (canvas.width !== pixels || canvas.height !== pixels) canvas.width = canvas.height = pixels;
   const { cols, rows, walls, start, goal } = game.maze;
   const scale = canvas.width / width;
-  const wall = Math.max(2.2, Math.min(5.5, width / cols * .09));
+  const wall = Math.max(1.2, Math.min(5.5, width / cols * .085));
   const margin = wall * .6;
   const unit = (width - margin * 2) / cols;
   layout = { size: width, margin, unit };
@@ -83,13 +84,14 @@ function draw() {
   ctx.fillStyle = '#fff1bc'; ctx.fillRect(gx - .46, gy - .46, .92, .92);
 
   // Trail disappears as the explorer backtracks.
-  if (game.trail.length > 1) {
+  if (game.trail.length > 1 || Math.hypot(game.position.x - sx, game.position.y - sy) > .01) {
     ctx.beginPath();
     for (let i = 0; i < game.trail.length; i++) {
       const [x, y] = center(game.trail[i]);
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = '#aad8bc'; ctx.lineWidth = .24; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
+    ctx.lineTo(game.position.x, game.position.y);
+    ctx.strokeStyle = pointer !== null ? '#69bc91' : '#aad8bc'; ctx.lineWidth = pointer !== null ? .30 : .24; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
   }
 
   ctx.strokeStyle = '#35594e'; ctx.lineWidth = wall / unit; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -109,9 +111,24 @@ function draw() {
     ctx.strokeStyle = '#c1801e'; ctx.lineWidth = .025; ctx.stroke();
   }
 
-  const [px, py] = center(game.player);
-  ctx.fillStyle = '#23604c'; ctx.beginPath(); ctx.arc(px, py + .035, .32, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#53a779'; ctx.beginPath(); ctx.arc(px, py, .32, 0, Math.PI * 2); ctx.fill();
+  const { x: px, y: py } = game.position;
+  if (pointer !== null && !game.won) {
+    // A high-contrast halo confirms that the explorer is grabbed even
+    // when the fingertip covers it or the explorer is blocked by a wall.
+    ctx.beginPath(); ctx.arc(px, py, .45, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(65, 164, 115, .20)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py, .38, 0, Math.PI * 2);
+    ctx.strokeStyle = '#177351'; ctx.lineWidth = .045; ctx.stroke();
+    ctx.beginPath(); ctx.arc(px, py, .335, 0, Math.PI * 2);
+    ctx.strokeStyle = '#fffdf7'; ctx.lineWidth = .045; ctx.stroke();
+    if (finger && Math.hypot(finger.x - px, finger.y - py) > .4 &&
+        finger.x >= 0 && finger.y >= 0 && finger.x <= cols && finger.y <= rows) {
+      ctx.beginPath(); ctx.arc(finger.x, finger.y, .14, 0, Math.PI * 2);
+      ctx.strokeStyle = '#d28d2c'; ctx.lineWidth = .045; ctx.stroke();
+    }
+  }
+  ctx.fillStyle = '#23604c'; ctx.beginPath(); ctx.arc(px, py + .025, PLAYER_RADIUS, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = pointer !== null ? '#3ab87e' : '#53a779'; ctx.beginPath(); ctx.arc(px, py, PLAYER_RADIUS, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#23604c'; ctx.lineWidth = .025; ctx.stroke();
   ctx.fillStyle = '#f4f8e9';
   for (const ex of [-.11, .11]) { ctx.beginPath(); ctx.arc(px + ex, py - .065, .072, 0, Math.PI * 2); ctx.fill(); }
@@ -126,9 +143,13 @@ function afterMove() {
   prefs.score++;
   savePreferences();
   $('score').textContent = prefs.score;
-  $('hint').textContent = 'You did it!';
+  vibrate([25, 35, 25]);
   $('win').hidden = false;
   $('next').focus({ preventScroll: true });
+}
+
+function vibrate(pattern) {
+  try { navigator.vibrate?.(pattern); } catch { /* Optional haptics; visual feedback always works. */ }
 }
 
 function point(event) {
@@ -137,29 +158,38 @@ function point(event) {
     y: ((event.clientY - r.top) * layout.size / r.height - layout.margin) / layout.unit };
 }
 canvas.addEventListener('pointerdown', event => {
-  if (game.won || pointer !== null || event.button !== 0) return;
+  if (game.won || pointer !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
   const p = point(event);
-  if (cellAt(game.maze, p) !== game.player) return;
-  pointer = event.pointerId; previous = p;
+  const close = Math.hypot(p.x - game.position.x, p.y - game.position.y) <= .75;
+  if (cellAt(game.maze, p) !== game.player && !close) return;
+  pointer = event.pointerId; finger = p;
   canvas.setPointerCapture(pointer);
   event.preventDefault();
+  // Put the explorer under the finger, not at the cell center.
+  if (event.pointerType === 'touch') vibrate(12);
+  if (moveToward(game, p)) afterMove(); else draw();
 });
-canvas.addEventListener('pointermove', event => {
+
+function drag(event) {
   if (pointer !== event.pointerId || game.won) return;
   const samples = event.getCoalescedEvents?.() || [];
   let moved = false;
-  for (const sample of samples.length ? samples : [event]) {
-    const p = point(sample);
-    moved = followSegment(game, previous, p) || moved;
-    previous = p;
+  for (const sample of [...samples, event]) {
     if (game.won) break;
+    finger = point(sample);
+    moved = moveToward(game, finger) || moved;
   }
-  if (moved) afterMove();
+  if (moved) afterMove(); else draw();
+}
+canvas.addEventListener('pointermove', drag);
+canvas.addEventListener('pointerup', event => {
+  drag(event);
+  release(event);
 });
 function release(event) {
-  if (pointer === event.pointerId) { pointer = null; previous = null; }
+  if (pointer === event.pointerId) { pointer = null; finger = null; draw(); }
 }
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, release);
+for (const type of ['pointercancel', 'lostpointercapture']) canvas.addEventListener(type, release);
 canvas.addEventListener('keydown', event => {
   const direction = { ArrowUp: [0,-1], ArrowRight: [1,0], ArrowDown: [0,1], ArrowLeft: [-1,0] }[event.key];
   if (!direction) return;
@@ -167,19 +197,15 @@ canvas.addEventListener('keydown', event => {
   if (moveBy(game, ...direction)) afterMove();
 });
 
-$('settings-toggle').addEventListener('click', () => {
-  const open = $('settings').hidden;
-  $('settings').hidden = !open;
-  $('settings-toggle').setAttribute('aria-expanded', String(open));
-});
-$('apply').addEventListener('click', () => {
-  prefs.size = Number(sizeInput.value);
-  prefs.difficulty = difficultyInput.value;
-  savePreferences();
-  $('settings').hidden = true;
-  $('settings-toggle').setAttribute('aria-expanded', 'false');
-  freshMaze();
-});
+for (const button of levelButtons) {
+  button.addEventListener('click', () => {
+    const level = Number(button.dataset.level);
+    if (level === prefs.level) return;
+    prefs.level = level;
+    savePreferences();
+    freshMaze();
+  });
+}
 $('restart').addEventListener('click', () => freshMaze(false));
 $('new-maze').addEventListener('click', () => freshMaze());
 $('next').addEventListener('click', () => { freshMaze(); canvas.focus({ preventScroll: true }); });
@@ -188,7 +214,7 @@ freshMaze();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play';
+  connection.textContent = 'Ready for offline play · v0.2';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {

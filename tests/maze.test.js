@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DIRECTIONS, DIFFICULTIES, generateMaze, neighbors, distances, createGame, moveTo, moveBy, followSegment } from '../maze.js';
+import { DIRECTIONS, DIFFICULTIES, generateMaze, neighbors, distances, createGame, moveTo, moveBy, moveToward, canOccupy, routeMetrics, LEVELS, cellAt } from '../maze.js';
 
 function seeded(seed) {
   return () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
@@ -22,7 +22,7 @@ function solve(maze) {
 for (const difficulty of DIFFICULTIES) {
   test(`${difficulty}: 100 random mazes have reciprocal walls, enclosed edges, and a unique solution`, () => {
     for (let seed = 1; seed <= 100; seed++) {
-      const cols = [5,7,9,12,15][seed % 5], rows = seed % 2 ? cols : cols + 1;
+      const cols = [5,7,9,12,16][seed % 5], rows = seed % 2 ? cols : cols + 1;
       const maze = generateMaze(cols, rows, difficulty, seeded(seed));
       assert.ok(distances(maze).every(d => d >= 0));
       assert.notEqual(maze.start, maze.goal);
@@ -63,49 +63,126 @@ test('movement cannot cross walls or leave maze; backtracking erases the trail',
   for (const d of DIRECTIONS) if (maze.walls[maze.start] & d.wall) assert.equal(moveBy(game, d.dx, d.dy), false);
 });
 
-test('fast swipes stop at walls and cannot teleport', () => {
-  // Three horizontal cells with only the first passage open.
+test('the explorer follows an arbitrary fractional finger position, not cell centers', () => {
+  const game = createGame({ cols: 4, rows: 1, walls: new Uint8Array([13, 5, 5, 7]), start: 0, goal: 3 });
+  assert.equal(moveToward(game, {x:.77,y:.57}), true);
+  assert.deepEqual(game.position, {x:.77,y:.57});
+  assert.equal(game.player, 0);
+  assert.equal(moveToward(game, {x:1.19,y:.53}), true);
+  assert.deepEqual(game.position, {x:1.19,y:.53});
+  assert.equal(game.player, 1);
+});
+
+test('fast drags stop at walls and resume without re-grabbing', () => {
   const maze = { cols: 3, rows: 1, walls: new Uint8Array([13, 7, 15]), start: 0, goal: 2 };
   const game = createGame(maze);
-  assert.equal(followSegment(game, {x:.5,y:.5}, {x:2.5,y:.5}), true);
+  assert.equal(moveToward(game, {x:2.5,y:.5}), true);
   assert.equal(game.player, 1);
-  assert.equal(followSegment(game, {x:2.5,y:.5}, {x:1.5,y:.5}), false);
-  assert.equal(game.player, 1);
-  assert.equal(followSegment(game, {x:1.5,y:.5}, {x:.5,y:.5}), true);
+  assert.ok(game.position.x <= 1.66001 && game.position.x > 1.65);
+  assert.ok(canOccupy(maze, game.position));
+  assert.equal(moveToward(game, {x:.55,y:.55}), true);
   assert.equal(game.player, 0);
+  assert.deepEqual(game.trail, [0]);
+  assert.deepEqual(game.position, {x:.55,y:.55});
 });
 
-test('fast swipes can traverse several open cells and win', () => {
+test('fast drags traverse several open cells and win near the star', () => {
   const maze = { cols: 4, rows: 1, walls: new Uint8Array([13, 5, 5, 7]), start: 0, goal: 3 };
   const game = createGame(maze);
-  assert.equal(followSegment(game, {x:.5,y:.5}, {x:3.5,y:.5}), true);
+  assert.equal(moveToward(game, {x:3.5,y:.5}), true);
   assert.equal(game.won, true);
   assert.deepEqual(game.trail, [0,1,2,3]);
+  assert.ok(Math.abs(game.position.x-3.5) <= .38);
 });
 
-test('diagonal corner crossings do not teleport', () => {
-  const game = createGame(generateMaze(5, 5, 'easy', seeded(2)));
-  assert.equal(followSegment(game, {x:.5,y:.5}, {x:1.5,y:1.5}), false);
+test('dragging diagonally into a side wall slides down the open corridor', () => {
+  const maze = { cols: 2, rows: 2, walls: new Uint8Array([11,15,14,15]), start: 0, goal: 3 };
+  const game = createGame(maze);
+  moveToward(game, {x:1.5,y:1.5});
+  assert.equal(game.player, 2);
+  assert.ok(game.position.x <= .66001 && game.position.x > .65);
+  assert.ok(Math.abs(game.position.y - 1.5) < 1e-8);
+  assert.ok(canOccupy(maze, game.position));
+});
+
+test('turning around a corner works without lifting the finger', () => {
+  const maze = { cols: 2, rows: 2, walls: new Uint8Array([13,3,15,14]), start: 0, goal: 3 };
+  const game = createGame(maze);
+  moveToward(game, {x:1.5,y:.5});
+  assert.deepEqual(game.position, {x:1.5,y:.5});
+  moveToward(game, {x:1.5,y:1.5});
+  assert.equal(game.won, true);
+  assert.deepEqual(game.trail, [0,1,3]);
+});
+
+test('a closed corner cannot be crossed even with a large diagonal drag', () => {
+  const maze = { cols: 2, rows: 2, walls: new Uint8Array([15,15,15,15]), start: 0, goal: 3 };
+  const game = createGame(maze);
+  moveToward(game, {x:1.5,y:1.5});
   assert.equal(game.player, 0);
+  assert.ok(game.position.x <= .66001 && game.position.y <= .66001);
+  assert.ok(canOccupy(maze, game.position));
 });
 
+test('all five difficulty levels can be solved with continuous dragging', () => {
+  for (const {size,difficulty} of LEVELS) {
+    for (let seed=1; seed<=15; seed++) {
+      const maze = generateMaze(size,size,difficulty,seeded(seed));
+      const game = createGame(maze);
+      for (const next of solve(maze).slice(1)) {
+        moveToward(game, {x:next % size + .5,y:Math.floor(next / size) + .5});
+        assert.equal(game.player,next);
+        assert.ok(canOccupy(maze,game.position));
+      }
+      assert.equal(game.won,true);
+    }
+  }
+});
+
+test('random fast drags never clip through walls or corrupt the trail', () => {
+  for (const {size,difficulty} of LEVELS) {
+    const random = seeded(size);
+    const maze = generateMaze(size,size,difficulty,random);
+    const game = createGame(maze);
+    for (let i=0;i<250 && !game.won;i++) {
+      moveToward(game, {x:(random()*1.4-.2)*size,y:(random()*1.4-.2)*size});
+      assert.ok(canOccupy(maze,game.position));
+      assert.equal(cellAt(maze,game.position),game.player);
+      assert.equal(game.trail.at(-1),game.player);
+      for(let j=1;j<game.trail.length;j++) assert.ok(neighbors(maze,game.trail[j-1]).includes(game.trail[j]));
+    }
+  }
+});
+
+test('difficulty changes route length meaningfully even for the same maze dimensions', () => {
+  const avg = (size,difficulty) => {
+    const metrics = Array.from({length: 24}, (_,i)=>routeMetrics(generateMaze(size,size,difficulty,seeded(i+1))));
+    return {length: metrics.reduce((a,b)=>a+b.length,0)/metrics.length, branches: metrics.reduce((a,b)=>a+b.branches,0)/metrics.length};
+  };
+  const easy=avg(15,'easy'), medium=avg(15,'medium'), hard=avg(15,'hard');
+  assert.ok(hard.length > medium.length*1.5);
+  assert.ok(hard.length > easy.length*4);
+  assert.ok(hard.branches > easy.branches);
+  const levelLengths = LEVELS.map(({size,difficulty}) => avg(size,difficulty).length);
+  for (let i=1;i<levelLengths.length;i++) assert.ok(levelLengths[i] > levelLengths[i-1]*1.25);
+});
 test('rejects invalid dimensions and difficulty', () => {
   assert.throws(() => generateMaze(1, 5), RangeError);
   assert.throws(() => generateMaze(5, 5, 'unknown'), RangeError);
 });
 
 test('all configured sizes work and seeds are reproducible', () => {
-  for (const size of [5,7,9,12,15]) {
+  for (const size of [5,7,9,12,16]) {
     const a = generateMaze(size, size, 'medium', seeded(42));
     assert.deepEqual(a, generateMaze(size, size, 'medium', seeded(42)));
     assert.equal(distances(a).filter(d => d >= 0).length, size * size);
   }
 });
 
-test('touch moving left to an exact cell boundary does not enter early', () => {
+test('drag moving left to an exact cell boundary does not enter early', () => {
   const game = createGame({ cols: 3, rows: 1, walls: new Uint8Array([13, 5, 7]), start: 1, goal: 2 });
-  assert.equal(followSegment(game, {x:1.5,y:.5}, {x:1,y:.5}), false);
+  assert.equal(moveToward(game, {x:1,y:.5}), true);
   assert.equal(game.player, 1);
-  assert.equal(followSegment(game, {x:1,y:.5}, {x:.9,y:.5}), true);
+  assert.equal(moveToward(game, {x:.9,y:.5}), true);
   assert.equal(game.player, 0);
 });
