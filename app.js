@@ -580,7 +580,7 @@ openMaze();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.10';
+  connection.textContent = 'Ready for offline play · v0.11';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {

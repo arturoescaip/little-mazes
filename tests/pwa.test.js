@@ -49,13 +49,18 @@ test('manifest paths and service worker cache support repository subpaths and of
   assert.match(html, /Little Mazes/);
   assert.match(html, /id="confetti"[^>]*aria-hidden="true"/);
   assert.match(html, /id="hint-button"[^>]*aria-label="Show a hint"/);
+  // The hint is its own toolbar child, not nestled among destructive actions.
+  assert.match(html, /<\/div>\s*<button[^>]*id="hint-button"[^>]*>[\s\S]*?<\/button>\s*<div class="actions"/);
   assert.match(String(await offlineFetch('./maze.js', 'cors')), /generateMaze/);
   const app = String(await offlineFetch('./app.js', 'cors'));
   assert.match(app, /openMaze/);
   assert.match(app, /celebrateWin/);
   assert.match(String(await offlineFetch('./celebration.js', 'cors')), /playConfetti/);
   assert.match(String(await offlineFetch('./hints.js', 'cors')), /HintCoach/);
-  assert.match(String(await offlineFetch('./styles.css', 'cors')), /\.confetti\s*\{[^}]*pointer-events:\s*none/);
+  const styles = String(await offlineFetch('./styles.css', 'cors'));
+  assert.match(styles, /\.confetti\s*\{[^}]*pointer-events:\s*none/);
+  assert.match(styles, /\.toolbar > \.hint-button\s*\{[^}]*grid-column: 2[^}]*width: 100%/);
+  assert.match(styles, /\.toolbar > \.hint-button\s*\{[^}]*grid-column: 1 \/ -1[^}]*grid-row: 2[^}]*width: min\(70%, 200px\)/);
   for (const path of ['./styles.css', './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png']) {
     assert.ok((await offlineFetch(path, 'cors')).length > 0);
   }
