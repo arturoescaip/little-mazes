@@ -5,6 +5,54 @@ const canvas = $('maze'), ctx = canvas.getContext('2d');
 const boardArea = $('board-area'), boardWrap = $('board-wrap');
 const app = document.querySelector('.app');
 const landscape = window.matchMedia('(orientation: landscape) and (min-width: 520px)');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const confetti = $('confetti'), win = $('win'), scoreBadge = $('score-badge');
+let celebrationTimer = null;
+const confettiColors = ['#eaa629', '#e86f7b', '#348e75', '#71a8e7', '#9476c7', '#ef9f52'];
+
+function stopCelebration() {
+  if (celebrationTimer !== null) clearTimeout(celebrationTimer);
+  celebrationTimer = null;
+  confetti.hidden = true;
+  confetti.replaceChildren();
+  win.classList.remove('is-celebrating');
+  scoreBadge.classList.remove('is-celebrating');
+}
+
+function celebrateWin() {
+  stopCelebration();
+  if (reducedMotion.matches) return;
+  win.classList.add('is-celebrating');
+  scoreBadge.classList.add('is-celebrating');
+  const pieces = document.createDocumentFragment();
+  const random = (min, max) => min + Math.random() * (max - min);
+  // Two little cannons plus a shower across the full viewport. Only
+  // transform and opacity animate; the game and its controls remain usable.
+  for (let i = 0; i < 108; i++) {
+    const piece = document.createElement('i');
+    const burst = i >= 72;
+    const side = i % 2 === 0 ? 1 : -1;
+    piece.className = 'confetti-piece ' + (burst ? 'burst' : 'rain') +
+      (i % 6 === 0 ? ' star-piece' : i % 3 === 0 ? ' round-piece' : '');
+    const vars = {
+      '--color': confettiColors[i % confettiColors.length],
+      '--size': random(7, 13).toFixed(1) + 'px',
+      '--spin': (side * random(360, 900)).toFixed(0) + 'deg',
+      '--x': burst ? (side === 1 ? '7%' : '93%') : ((i + Math.random()) / 72 * 100).toFixed(2) + '%',
+      '--drift': (burst ? side * random(14, 73) : random(-12, 12)).toFixed(2) + 'vw',
+      '--arc': -random(28, 65).toFixed(1) + 'dvh',
+      '--duration': random(2.05, 2.85).toFixed(2) + 's',
+      '--delay': (burst ? random(0, .16) : random(-1.1, .32)).toFixed(2) + 's',
+    };
+    for (const [name, value] of Object.entries(vars)) piece.style.setProperty(name, value);
+    pieces.append(piece);
+  }
+  confetti.replaceChildren(pieces);
+  confetti.hidden = false;
+  // Clean up after the longest possible animation. No timers or visual
+  // layers survive the next maze, a level switch, or leaving the app.
+  celebrationTimer = setTimeout(stopCelebration, 3250);
+}
 const preferencesKey = 'little-mazes.preferences.v1';
 const gamesKey = 'little-mazes.games.v1';
 
@@ -107,6 +155,7 @@ function syncLevel() {
 }
 
 function openMaze(mode = 'resume') {
+  stopCelebration();
   // Each level and orientation has its own game. Changing controls only
   // swaps references; restarting or shuffling replaces just the active one.
   const oldPointer = pointer;
@@ -239,7 +288,8 @@ function afterMove() {
   saveGames();
   $('score').textContent = prefs.score;
   vibrate([25, 35, 25]);
-  $('win').hidden = false;
+  win.hidden = false;
+  celebrateWin();
   $('next').focus({ preventScroll: true });
 }
 
@@ -431,8 +481,11 @@ $('new-maze').addEventListener('click', () => { if (pointer === null) openMaze('
 $('next').addEventListener('click', () => { if (pointer === null) { openMaze('new'); canvas.focus({ preventScroll: true }); } });
 landscape.addEventListener('change', () => { resetInput(); openMaze(); });
 window.addEventListener('blur', resetInput);
-window.addEventListener('pagehide', resetInput);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') resetInput(); });
+window.addEventListener('pagehide', () => { resetInput(); stopCelebration(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { resetInput(); stopCelebration(); }
+});
+reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) stopCelebration(); });
 const observer = new ResizeObserver(() => { fitBoard(); draw(); });
 observer.observe(boardArea);
 observer.observe(canvas);
@@ -440,7 +493,7 @@ openMaze();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.7';
+  connection.textContent = 'Ready for offline play · v0.8';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {

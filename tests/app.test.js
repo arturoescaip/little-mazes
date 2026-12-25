@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { neighbors } from '../maze.js';
 
-test('single-finger drag, Safari selection protection, toolbar safeguards, and saved mazes', async () => {
+test('single-finger drag, saved mazes, toolbar safeguards, and win celebration', async () => {
   let arcs = [], rects = [];
   const ctx = new Proxy({
     clearRect() { arcs = []; rects = []; },
@@ -11,17 +12,20 @@ test('single-finger drag, Safari selection protection, toolbar safeguards, and s
   class Element {
     constructor() {
       this.listeners = {}; this.attrs = {}; this.hidden = true;
-      this.style = {}; this.children = []; this.disabled = false;
-      this.classList = { toggle() {} };
+      this.style = { setProperty(name,value) { this[name]=value; } }; this.children = []; this.disabled = false;
+      const classes = new Set();
+      this.classList = { toggle() {}, add(name){classes.add(name);}, remove(name){classes.delete(name);}, contains(name){return classes.has(name);} };
       this.isButton = false;
     }
     addEventListener(type,fn) { this.listeners[type]=fn; }
     setAttribute(key,value) { this.attrs[key] = value; }
     fire(type, event={}) { this.listeners[type]?.(event); }
     focus() {}
+    append(child) { this.children.push(child); }
+    replaceChildren(...children) { this.children = children.flatMap(child => child.isFragment ? child.children : [child]); }
     closest(selector) { return selector === 'button' && this.isButton ? this : null; }
   }
-  const ids = ['maze','score','win','next','restart','new-maze','connection','board-area','board-wrap','level-down','level-up','level-bars','level-number','level-indicator'];
+  const ids = ['maze','score','win','next','restart','new-maze','connection','board-area','board-wrap','level-down','level-up','level-bars','level-number','level-indicator','confetti','score-badge'];
   const elements = Object.fromEntries(ids.map(id=>[id,new Element()]));
   const canvas = elements.maze, area = elements['board-area'], wrap = elements['board-wrap'];
   const app = new Element(), doc = new Element(), win = new Element();
@@ -53,13 +57,14 @@ test('single-finger drag, Safari selection protection, toolbar safeguards, and s
   });
   elements['level-bars'].children = Array.from({length:5},()=>new Element());
   const media = {matches:false, addEventListener(type,fn){this.change=fn;}};
+  const reducedMotion = {matches:false, addEventListener(type,fn){this.change=fn;}};
   const storage = new Map([['little-mazes.preferences.v1',JSON.stringify({size:5,difficulty:'easy',score:4})]]);
   const vibration = [], saveKey='little-mazes.games.v1';
   const saved = key => JSON.parse(storage.get(saveKey))[key];
   const mocks = {
-    document: { getElementById:id=>elements[id], querySelector:()=>app, addEventListener:(...args)=>doc.addEventListener(...args), visibilityState:'visible' },
+    document: { getElementById:id=>elements[id], querySelector:()=>app, createElement:()=>new Element(), createDocumentFragment:()=>Object.assign(new Element(),{isFragment:true}), addEventListener:(...args)=>doc.addEventListener(...args), visibilityState:'visible' },
     window: {
-      devicePixelRatio: 1, matchMedia:()=>media, addEventListener:(...args)=>win.addEventListener(...args), getSelection:()=>selection,
+      devicePixelRatio: 1, matchMedia:query=>query.includes('reduced-motion') ? reducedMotion : media, addEventListener:(...args)=>win.addEventListener(...args), getSelection:()=>selection,
       getComputedStyle:()=>({paddingLeft:'5px',paddingRight:'5px',paddingTop:'5px',paddingBottom:'5px'}),
     },
     localStorage: { getItem:key=>storage.get(key), setItem:(key,value)=>storage.set(key,value) },
@@ -208,6 +213,75 @@ test('single-finger drag, Safari selection protection, toolbar safeguards, and s
     assert.deepEqual(saved('landscape:2').position,{x:.5,y:.5});
     assert.deepEqual(saved('portrait:1'),progress);
     assert.equal(JSON.parse(storage.get('little-mazes.preferences.v1')).score,4);
+
+    // Solve via actual keyboard input, verify the reward is earned once and
+    // the full-screen layer is removed immediately on the next maze.
+    function solveActive() {
+      const {maze,player}=saved('landscape:2');
+      const queue=[player], previous=new Map([[player,null]]);
+      for(let i=0;i<queue.length;i++){
+        if(queue[i]===maze.goal) break;
+        for(const next of neighbors(maze,queue[i])) if(!previous.has(next)){
+          previous.set(next,queue[i]); queue.push(next);
+        }
+      }
+      const path=[];
+      for(let cell=maze.goal;cell!==player;cell=previous.get(cell))path.unshift(cell);
+      let current=player;
+      for(const cell of path){
+        const delta=cell-current;
+        canvas.fire('keydown',{key:delta===1?'ArrowRight':delta===-1?'ArrowLeft':delta===maze.cols?'ArrowDown':'ArrowUp',preventDefault(){}});
+        current=cell;
+      }
+    }
+    solveActive();
+    assert.equal(elements.score.textContent,5);
+    assert.equal(elements.win.hidden,false);
+    assert.equal(elements.confetti.hidden,false);
+    assert.equal(elements.confetti.children.length,108);
+    assert.equal(elements.win.classList.contains('is-celebrating'),true);
+    assert.equal(elements['score-badge'].classList.contains('is-celebrating'),true);
+    assert.equal(saved('landscape:2').won,true);
+    canvas.fire('keydown',{key:'ArrowRight',preventDefault(){}});
+    assert.equal(elements.score.textContent,5,'a completed maze awards only one star');
+    // Restoring difficulty does not replay the celebration or award a star.
+    elements['level-down'].fire('click');
+    assert.equal(elements.confetti.hidden,true);
+    assert.equal(elements.confetti.children.length,0);
+    elements['level-up'].fire('click');
+    assert.equal(elements.win.hidden,false);
+    assert.equal(elements.confetti.hidden,true);
+    assert.equal(elements.score.textContent,5);
+    elements.next.fire('click');
+    assert.equal(elements.win.hidden,true);
+    assert.equal(elements['score-badge'].classList.contains('is-celebrating'),false);
+    assert.equal(saved('landscape:2').won,false);
+
+    // Reduced motion keeps the same static win card and reward without
+    // particles or animated classes.
+    reducedMotion.matches=true; reducedMotion.change();
+    solveActive();
+    assert.equal(elements.score.textContent,6);
+    assert.equal(elements.win.hidden,false);
+    assert.equal(elements.confetti.hidden,true);
+    assert.equal(elements.confetti.children.length,0);
+    assert.equal(elements.win.classList.contains('is-celebrating'),false);
+    elements.next.fire('click');
+    assert.equal(saved('landscape:2').won,false);
+    reducedMotion.matches=false;
+    solveActive();
+    assert.equal(elements.confetti.hidden,false);
+    const next=elements.next;
+    dispatch('pointerdown',{pointerId:9,pointerType:'touch'},next);
+    dispatch('pointerup',{pointerId:9,pointerType:'touch'},next);
+    assert.equal(dispatch('click',{detail:1,pointerId:9,pointerType:'touch'},next).stopped,false);
+    assert.equal(elements.confetti.hidden,true);
+    assert.equal(elements.confetti.children.length,0);
+    solveActive();
+    await new Promise(resolve=>setTimeout(resolve,3300));
+    assert.equal(elements.confetti.hidden,true,'particles disappear after the animation');
+    assert.equal(elements.confetti.children.length,0);
+    assert.equal(elements.win.hidden,false,'the next button remains visible after confetti ends');
   } finally {
     for(const [key,descriptor] of Object.entries(previous)) {
       if(descriptor) Object.defineProperty(globalThis,key,descriptor);

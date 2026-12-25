@@ -20,7 +20,7 @@
         <img src="./assets/icon-192.png" width="54" height="54" alt="">
         <h1>Little Mazes</h1>
       </div>
-      <div class="score" aria-label="Mazes solved"><span aria-hidden="true">★</span><strong id="score">0</strong></div>
+      <div class="score" id="score-badge" aria-label="Mazes solved"><span aria-hidden="true">★</span><strong id="score">0</strong></div>
     </header>
     <section class="game" aria-label="Maze game">
       <div class="toolbar">
@@ -66,8 +66,9 @@
         <span class="hint-star" aria-hidden="true">★</span>
       </div>
     </section>
-    <footer><span class="connection" id="connection" role="status">Preparing offline play… · v0.7</span></footer>
+    <footer><span class="connection" id="connection" role="status">Preparing offline play… · v0.8</span></footer>
   </main>
+  <div id="confetti" class="confetti" aria-hidden="true" hidden></div>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

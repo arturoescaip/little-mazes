@@ -65,11 +65,59 @@ footer { text-align: center; font-size: .76rem; color: #64776c; }
 .connection.ready::before { color: #286b59; }
 .win { position: absolute; inset: 7px; z-index: 1; display: grid; place-items: center; background: rgba(38, 60, 59, .30); border-radius: 7px; }
 .win-card { width: min(88%, 280px); text-align: center; background: #fffdf7; border-radius: 23px; padding: 20px; box-shadow: 0 7px 0 #e9d6a7; }
-.big-star { display: block; line-height: 1.1; font-size: 5rem; color: #f2b83d; animation: bounce .6s cubic-bezier(.2,.9,.3,1.2) both; text-shadow: 0 4px #d59a29; }
+.big-star { display: block; line-height: 1.1; font-size: 5rem; color: #f2b83d; text-shadow: 0 4px #d59a29; }
 .win-card h2 { font-size: 1.9rem; letter-spacing: -.04em; margin: 8px 0 17px; }
 .win-card button { width: 100%; min-height: 52px; }
-@keyframes bounce { from { transform: scale(.4) rotate(-25deg); } to { transform: scale(1) rotate(0); } }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+/* Screen-wide, non-interactive celebration. The overlay is outside the
+   maze and its safe-area padding, so portrait and landscape both fill it. */
+.confetti { position: fixed; inset: 0; z-index: 10; overflow: hidden; pointer-events: none; }
+.confetti-piece {
+  position: absolute; left: var(--x); width: var(--size); height: calc(var(--size) * 1.45);
+  border-radius: 2px; background: var(--color);
+  animation-duration: var(--duration); animation-delay: var(--delay);
+  animation-timing-function: linear; animation-fill-mode: both;
+}
+.confetti-piece.rain { top: -24px; animation-name: confetti-rain; }
+.confetti-piece.burst { top: 72%; animation-name: confetti-burst; }
+.confetti-piece.round-piece { height: var(--size); border-radius: 50%; }
+.confetti-piece.star-piece {
+  width: calc(var(--size) * 1.4); height: calc(var(--size) * 1.4);
+  clip-path: polygon(50% 0%, 64% 34%, 100% 38%, 73% 61%, 82% 100%, 50% 79%, 18% 100%, 27% 61%, 0 38%, 36% 34%);
+}
+@keyframes confetti-rain {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) rotateY(0deg); opacity: .98; }
+  78% { opacity: .98; }
+  100% { transform: translate3d(var(--drift), calc(100dvh + 48px), 0) rotate(var(--spin)) rotateY(540deg); opacity: 0; }
+}
+@keyframes confetti-burst {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(.5); opacity: 0; }
+  8% { opacity: 1; }
+  38% { transform: translate3d(calc(var(--drift) * .72), var(--arc), 0) rotate(calc(var(--spin) * .4)) scale(1); }
+  76% { opacity: .95; }
+  100% { transform: translate3d(var(--drift), 46dvh, 0) rotate(var(--spin)) scale(.85); opacity: 0; }
+}
+.win.is-celebrating .win-card { animation: reward-pop .45s cubic-bezier(.2,.8,.3,1.15) both; }
+.win.is-celebrating .big-star { animation: star-cheer .9s .08s ease-in-out both; }
+.score.is-celebrating { animation: score-pop .6s .2s ease-out both; }
+@keyframes reward-pop {
+  from { transform: scale(.86); opacity: .6; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes star-cheer {
+  0% { transform: scale(.45) rotate(-24deg); }
+  38% { transform: scale(1.22) rotate(15deg); }
+  65% { transform: scale(.94) rotate(-9deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+@keyframes score-pop {
+  0%, 100% { transform: scale(1); }
+  38% { transform: scale(1.16); background: #ffeb9c; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; }
+  .confetti { display: none; }
+}
 @media (max-width: 420px) {
   .brand img { width: 44px; height: 44px; }
   .game { padding: 12px; }
