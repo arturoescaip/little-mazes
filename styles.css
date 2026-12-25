@@ -65,11 +65,68 @@ footer { text-align: center; font-size: .76rem; color: #64776c; }
 @keyframes bounce { from { transform: scale(.4) rotate(-25deg); } to { transform: scale(1) rotate(0); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
 @media (max-width: 420px) { .brand img { width: 44px; height: 44px; } .game { padding: 12px; } }
-@media (orientation: landscape) and (min-width: 650px) and (max-height: 750px) {
-  .app { max-width: 930px; min-height: auto; }
-  .game { display: grid; grid-template-columns: minmax(250px, 1.5fr) minmax(190px, 1fr); grid-template-rows: 1fr auto 1fr; align-items: center; }
-  .board-wrap { grid-column: 1; grid-row: 1 / 4; width: min(100%, 65dvh); }
-  .game-info { grid-column: 2; grid-row: 1; align-self: end; }
-  .hint { grid-column: 2; grid-row: 2; }
-  .actions { grid-column: 2; grid-row: 3; align-self: start; grid-template-columns: 1fr; }
+/* Keep the square maze as large as the landscape viewport can fit.
+   All regular controls, including the header, live alongside it. */
+@media (orientation: landscape) and (min-width: 520px) {
+  body {
+    --pad-top: max(6px, env(safe-area-inset-top));
+    --pad-bottom: max(6px, env(safe-area-inset-bottom));
+    --pad-left: max(8px, env(safe-area-inset-left));
+    --pad-right: max(8px, env(safe-area-inset-right));
+    --available-height: calc(100dvh - var(--pad-top) - var(--pad-bottom));
+    padding: var(--pad-top) var(--pad-right) var(--pad-bottom) var(--pad-left);
+  }
+  .app {
+    --panel-width: clamp(240px, 24vw, 270px);
+    --layout-gap: clamp(12px, 2.4vw, 28px);
+    --board-size: min(var(--available-height), calc(100vw - var(--pad-left) - var(--pad-right) - var(--panel-width) - var(--layout-gap)));
+    width: calc(var(--board-size) + var(--panel-width) + var(--layout-gap));
+    max-width: 100%;
+    height: var(--available-height);
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--panel-width);
+    grid-template-rows: 1fr auto auto auto 1fr;
+    align-items: center;
+    justify-content: center;
+    column-gap: var(--layout-gap);
+    row-gap: 9px;
+  }
+  .game { display: contents; }
+  .board-wrap {
+    grid-column: 1;
+    grid-row: 1 / 6;
+    width: 100%;
+    max-width: var(--board-size);
+    margin: 0;
+    padding: 5px;
+    border-radius: 10px;
+    align-self: center;
+  }
+  .top { grid-column: 2; grid-row: 1; align-self: end; gap: 6px; }
+  .brand { gap: 7px; min-width: 0; }
+  .brand img { width: 32px; height: 32px; border-radius: 9px; }
+  h1 { font-size: 1.05rem; line-height: 1.05; }
+  .score { gap: 4px; padding: 6px 8px; border-radius: 12px; flex-shrink: 0; }
+  .score > span { font-size: 1.35rem; }
+  .score strong { font-size: 1.05rem; }
+  .game-info { grid-column: 2; grid-row: 2; }
+  .difficulty { gap: 4px; }
+  .level-button { min-height: 46px; padding: 5px 2px; gap: 2px; border-radius: 10px; }
+  .level-bars { height: 20px; transform: scale(.85); transform-origin: bottom; }
+  .hint { grid-column: 2; grid-row: 3; min-height: 22px; gap: 6px; }
+  .hint svg, .hint .hint-arrow { width: 21px; height: 21px; }
+  .hint .tiny-explorer { width: 23px; height: 23px; }
+  .hint-star { font-size: 24px; }
+  .actions { grid-column: 2; grid-row: 4; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .actions button { min-height: 47px; font-size: .91rem; padding: 7px 6px; gap: 6px; border-radius: 12px; }
+  .actions svg { width: 23px; height: 23px; }
+  footer { grid-column: 2; grid-row: 5; align-self: start; font-size: .67rem; }
+}
+
+@media (orientation: landscape) and (min-width: 520px) and (max-height: 320px) {
+  .app { row-gap: 5px; }
+  .hint { display: none; }
+  .actions { grid-row: 3; }
+  footer { grid-row: 4; }
 }

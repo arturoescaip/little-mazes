@@ -214,7 +214,7 @@ freshMaze();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.2';
+  connection.textContent = 'Ready for offline play · v0.3';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {
