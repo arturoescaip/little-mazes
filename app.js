@@ -1,4 +1,5 @@
 import { generateMaze, createGame, moveBy, moveToward, canGrabExplorer, LEVELS, PLAYER_RADIUS, dimensionsForLevel, snapshotGame, restoreGame } from './maze.js';
+import { playConfetti } from './celebration.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('maze'), ctx = canvas.getContext('2d');
@@ -7,14 +8,12 @@ const app = document.querySelector('.app');
 const landscape = window.matchMedia('(orientation: landscape) and (min-width: 520px)');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const confetti = $('confetti'), win = $('win'), scoreBadge = $('score-badge');
-let celebrationTimer = null;
-const confettiColors = ['#eaa629', '#e86f7b', '#348e75', '#71a8e7', '#9476c7', '#ef9f52'];
+let cancelConfetti = null;
 
 function stopCelebration() {
-  if (celebrationTimer !== null) clearTimeout(celebrationTimer);
-  celebrationTimer = null;
+  cancelConfetti?.();
+  cancelConfetti = null;
   confetti.hidden = true;
-  confetti.replaceChildren();
   win.classList.remove('is-celebrating');
   scoreBadge.classList.remove('is-celebrating');
 }
@@ -24,34 +23,7 @@ function celebrateWin() {
   if (reducedMotion.matches) return;
   win.classList.add('is-celebrating');
   scoreBadge.classList.add('is-celebrating');
-  const pieces = document.createDocumentFragment();
-  const random = (min, max) => min + Math.random() * (max - min);
-  // Two little cannons plus a shower across the full viewport. Only
-  // transform and opacity animate; the game and its controls remain usable.
-  for (let i = 0; i < 108; i++) {
-    const piece = document.createElement('i');
-    const burst = i >= 72;
-    const side = i % 2 === 0 ? 1 : -1;
-    piece.className = 'confetti-piece ' + (burst ? 'burst' : 'rain') +
-      (i % 6 === 0 ? ' star-piece' : i % 3 === 0 ? ' round-piece' : '');
-    const vars = {
-      '--color': confettiColors[i % confettiColors.length],
-      '--size': random(7, 13).toFixed(1) + 'px',
-      '--spin': (side * random(360, 900)).toFixed(0) + 'deg',
-      '--x': burst ? (side === 1 ? '7%' : '93%') : ((i + Math.random()) / 72 * 100).toFixed(2) + '%',
-      '--drift': (burst ? side * random(14, 73) : random(-12, 12)).toFixed(2) + 'vw',
-      '--arc': -random(28, 65).toFixed(1) + 'dvh',
-      '--duration': random(2.05, 2.85).toFixed(2) + 's',
-      '--delay': (burst ? random(0, .16) : random(-1.1, .32)).toFixed(2) + 's',
-    };
-    for (const [name, value] of Object.entries(vars)) piece.style.setProperty(name, value);
-    pieces.append(piece);
-  }
-  confetti.replaceChildren(pieces);
-  confetti.hidden = false;
-  // Clean up after the longest possible animation. No timers or visual
-  // layers survive the next maze, a level switch, or leaving the app.
-  celebrationTimer = setTimeout(stopCelebration, 3250);
+  cancelConfetti = playConfetti(confetti, stopCelebration);
 }
 const preferencesKey = 'little-mazes.preferences.v1';
 const gamesKey = 'little-mazes.games.v1';
@@ -194,7 +166,8 @@ function star(x, y, outer, inner) {
 
 function draw() {
   if (!game) return;
-  canvas.classList.toggle("is-dragging", pointer !== null && !game.won);
+  const held = pointer !== null && !game.won;
+  canvas.classList.toggle("is-dragging", held);
   app.classList.toggle("is-dragging", pointer !== null);
   const width = canvas.clientWidth, height = canvas.clientHeight;
   if (width <= 0 || height <= 0) return;
@@ -234,7 +207,7 @@ function draw() {
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
     ctx.lineTo(game.position.x, game.position.y);
-    ctx.strokeStyle = pointer !== null ? '#69bc91' : '#aad8bc'; ctx.lineWidth = pointer !== null ? .30 : .24; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
+    ctx.strokeStyle = held ? '#69bc91' : '#aad8bc'; ctx.lineWidth = held ? .30 : .24; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
   }
 
   ctx.strokeStyle = '#35594e'; ctx.lineWidth = wall / unit; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -255,7 +228,7 @@ function draw() {
   }
 
   const { x: px, y: py } = game.position;
-  if (pointer !== null && !game.won) {
+  if (held) {
     // A high-contrast halo confirms that the explorer is grabbed even
     // when the fingertip covers it or the explorer is blocked by a wall.
     ctx.beginPath(); ctx.arc(px, py, .45, 0, Math.PI * 2);
@@ -271,7 +244,7 @@ function draw() {
     }
   }
   ctx.fillStyle = '#23604c'; ctx.beginPath(); ctx.arc(px, py + .025, PLAYER_RADIUS, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = pointer !== null ? '#3ab87e' : '#53a779'; ctx.beginPath(); ctx.arc(px, py, PLAYER_RADIUS, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = held ? '#3ab87e' : '#53a779'; ctx.beginPath(); ctx.arc(px, py, PLAYER_RADIUS, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#23604c'; ctx.lineWidth = .025; ctx.stroke();
   ctx.fillStyle = '#f4f8e9';
   for (const ex of [-.11, .11]) { ctx.beginPath(); ctx.arc(px + ex, py - .065, .072, 0, Math.PI * 2); ctx.fill(); }
@@ -345,6 +318,13 @@ function releaseOwner(id) {
   try {
     if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
   } catch { /* The browser may already have released it. */ }
+  // afterMove already drew and saved a finished maze. Releasing the winning
+  // finger only unlocks the buttons; avoid a second expensive canvas redraw
+  // and synchronous storage write while confetti is moving.
+  if (game.won) {
+    app.classList.toggle('is-dragging', false);
+    return;
+  }
   draw();
   saveGames();
 }
@@ -493,7 +473,7 @@ openMaze();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.8';
+  connection.textContent = 'Ready for offline play · v0.9';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {

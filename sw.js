@@ -1,7 +1,7 @@
 const CACHE_PREFIX = 'little-mazes-' + self.registration.scope + '-';
-const CACHE_NAME = CACHE_PREFIX + 'v8';
+const CACHE_NAME = CACHE_PREFIX + 'v9';
 const APP_SHELL = [
-  './', './index.html', './styles.css', './app.js', './maze.js',
+  './', './index.html', './styles.css', './app.js', './maze.js', './celebration.js',
   './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png'
 ];
 self.addEventListener('install', event => {

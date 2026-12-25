@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { neighbors } from '../maze.js';
 
 test('single-finger drag, saved mazes, toolbar safeguards, and win celebration', async () => {
-  let arcs = [], rects = [];
+  let arcs = [], rects = [], mazeDraws=0, storageWrites=0;
   const ctx = new Proxy({
-    clearRect() { arcs = []; rects = []; },
+    clearRect() { mazeDraws++; arcs = []; rects = []; },
     arc(x,y,r) { arcs.push({x,y,r}); },
     fillRect(x,y,w,h) { rects.push({x,y,w,h}); },
   }, { get(target,key) { return target[key] ?? (() => {}); } });
@@ -56,6 +56,17 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
     clientHeight: { get: () => canvas.clientWidth / (Number(canvas.style.aspectRatio) || 1) },
   });
   elements['level-bars'].children = Array.from({length:5},()=>new Element());
+  // A deterministic animation clock lets tests advance without real waits.
+  const animationFrames = new Map();
+  let frameId = 0;
+  const requestFrame = fn => { animationFrames.set(++frameId, fn); return frameId; };
+  const cancelFrame = id => animationFrames.delete(id);
+  const advanceFrame = time => {
+    const pending = [...animationFrames.values()]; animationFrames.clear();
+    pending.forEach(fn => fn(time));
+  };
+  const confettiCtx = new Proxy({}, {get(target,key){return target[key] ?? (()=>{});}});
+  Object.assign(elements.confetti,{width:1,height:1,clientWidth:1000,clientHeight:700,getContext:()=>confettiCtx});
   const media = {matches:false, addEventListener(type,fn){this.change=fn;}};
   const reducedMotion = {matches:false, addEventListener(type,fn){this.change=fn;}};
   const storage = new Map([['little-mazes.preferences.v1',JSON.stringify({size:5,difficulty:'easy',score:4})]]);
@@ -67,7 +78,8 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
       devicePixelRatio: 1, matchMedia:query=>query.includes('reduced-motion') ? reducedMotion : media, addEventListener:(...args)=>win.addEventListener(...args), getSelection:()=>selection,
       getComputedStyle:()=>({paddingLeft:'5px',paddingRight:'5px',paddingTop:'5px',paddingBottom:'5px'}),
     },
-    localStorage: { getItem:key=>storage.get(key), setItem:(key,value)=>storage.set(key,value) },
+    requestAnimationFrame:requestFrame, cancelAnimationFrame:cancelFrame,
+    localStorage: { getItem:key=>storage.get(key), setItem:(key,value)=>{storageWrites++; storage.set(key,value);} },
     ResizeObserver: class { observe(){} },
     navigator: { vibrate:pattern=>vibration.push(pattern) },
   };
@@ -216,7 +228,7 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
 
     // Solve via actual keyboard input, verify the reward is earned once and
     // the full-screen layer is removed immediately on the next maze.
-    function solveActive() {
+    function solveActive(touch=false) {
       const {maze,player}=saved('landscape:2');
       const queue=[player], previous=new Map([[player,null]]);
       for(let i=0;i<queue.length;i++){
@@ -227,27 +239,42 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
       }
       const path=[];
       for(let cell=maze.goal;cell!==player;cell=previous.get(cell))path.unshift(cell);
+      const centerFinger=cell=>finger(cell%maze.cols+.5,Math.floor(cell/maze.cols)+.5,maze.cols,maze.rows);
+      if(touch) dispatch('pointerdown', centerFinger(player));
       let current=player;
       for(const cell of path){
         const delta=cell-current;
-        canvas.fire('keydown',{key:delta===1?'ArrowRight':delta===-1?'ArrowLeft':delta===maze.cols?'ArrowDown':'ArrowUp',preventDefault(){}});
+        if(touch) dispatch('pointermove',centerFinger(cell));
+        else canvas.fire('keydown',{key:delta===1?'ArrowRight':delta===-1?'ArrowLeft':delta===maze.cols?'ArrowDown':'ArrowUp',preventDefault(){}});
         current=cell;
       }
+      return centerFinger(maze.goal);
     }
-    solveActive();
+    const winningFinger=solveActive(true);
     assert.equal(elements.score.textContent,5);
     assert.equal(elements.win.hidden,false);
     assert.equal(elements.confetti.hidden,false);
-    assert.equal(elements.confetti.children.length,108);
+    assert.equal(animationFrames.size,1,'only one animation frame is scheduled');
+    assert.equal(elements.confetti.width,1000);
+    advanceFrame(0);
+    assert.equal(animationFrames.size,1);
     assert.equal(elements.win.classList.contains('is-celebrating'),true);
     assert.equal(elements['score-badge'].classList.contains('is-celebrating'),true);
     assert.equal(saved('landscape:2').won,true);
+    assert.equal(app.dragging,true,'the winning finger retains ownership until lifted');
+    const drawsAtWin=mazeDraws,writesAtWin=storageWrites;
+    advanceFrame(1000);
+    dispatch('pointerup',winningFinger);
+    assert.equal(app.dragging,false);
+    assert.equal(mazeDraws,drawsAtWin,'no extra full maze redraw during celebration');
+    assert.equal(storageWrites,writesAtWin,'no redundant sync storage write after winning');
     canvas.fire('keydown',{key:'ArrowRight',preventDefault(){}});
     assert.equal(elements.score.textContent,5,'a completed maze awards only one star');
     // Restoring difficulty does not replay the celebration or award a star.
     elements['level-down'].fire('click');
     assert.equal(elements.confetti.hidden,true);
-    assert.equal(elements.confetti.children.length,0);
+    assert.equal(animationFrames.size,0);
+    assert.equal(elements.confetti.width,1);
     elements['level-up'].fire('click');
     assert.equal(elements.win.hidden,false);
     assert.equal(elements.confetti.hidden,true);
@@ -264,7 +291,8 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
     assert.equal(elements.score.textContent,6);
     assert.equal(elements.win.hidden,false);
     assert.equal(elements.confetti.hidden,true);
-    assert.equal(elements.confetti.children.length,0);
+    assert.equal(animationFrames.size,0);
+    assert.equal(elements.confetti.width,1);
     assert.equal(elements.win.classList.contains('is-celebrating'),false);
     elements.next.fire('click');
     assert.equal(saved('landscape:2').won,false);
@@ -276,11 +304,14 @@ test('single-finger drag, saved mazes, toolbar safeguards, and win celebration',
     dispatch('pointerup',{pointerId:9,pointerType:'touch'},next);
     assert.equal(dispatch('click',{detail:1,pointerId:9,pointerType:'touch'},next).stopped,false);
     assert.equal(elements.confetti.hidden,true);
-    assert.equal(elements.confetti.children.length,0);
+    assert.equal(animationFrames.size,0);
+    assert.equal(elements.confetti.width,1);
     solveActive();
-    await new Promise(resolve=>setTimeout(resolve,3300));
+    advanceFrame(0);
+    advanceFrame(3100);
     assert.equal(elements.confetti.hidden,true,'particles disappear after the animation');
-    assert.equal(elements.confetti.children.length,0);
+    assert.equal(animationFrames.size,0);
+    assert.equal(elements.confetti.width,1);
     assert.equal(elements.win.hidden,false,'the next button remains visible after confetti ends');
   } finally {
     for(const [key,descriptor] of Object.entries(previous)) {
