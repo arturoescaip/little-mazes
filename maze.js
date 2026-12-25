@@ -235,7 +235,7 @@ function updatePosition(game, point) {
 // Sweep in small increments, trying each axis independently. If the x-axis
 // is blocked, y can still slide along the wall (and vice versa). The target
 // is absolute finger position, so movement resumes without re-grabbing.
-export function moveToward(game, target) {
+function sweepToward(game, target) {
   if (game.won || !Number.isFinite(target.x) || !Number.isFinite(target.y)) return false;
   const { cols, rows } = game.maze;
   const x = clamp(target.x, COLLISION_RADIUS, cols - COLLISION_RADIUS);
@@ -277,6 +277,108 @@ export function moveToward(game, target) {
   if (!game.won && Math.hypot(game.position.x - x, game.position.y - y) < 1e-8 && canOccupy(game.maze, { x, y })) {
     updatePosition(game, { x, y });
   }
+  return moved;
+}
+
+// Find only a directly indicated, monotonic corridor: straight or a nearby
+// single right-angle turn. This is deliberately not a maze-solving search.
+// A closed edge or a route requiring a detour makes the assist inapplicable.
+function localCorridor(maze, from, to) {
+  const { cols } = maze;
+  const sx = from % cols, sy = Math.floor(from / cols);
+  const tx = to % cols, ty = Math.floor(to / cols);
+  const dx = tx - sx, dy = ty - sy;
+  const orders = dx && dy ? [['x', 'y'], ['y', 'x']] : [[dx ? 'x' : 'y']];
+  for (const order of orders) {
+    const first = Math.abs(order[0] === 'x' ? dx : dy);
+    // Only round a corner within two cells of the explorer. Once around it,
+    // ordinary straight-corridor following can catch up to a faster finger.
+    if (order.length === 2 && first > 2) continue;
+    let current = from;
+    const waypoints = [];
+    let valid = true;
+    for (const axis of order) {
+      const amount = axis === 'x' ? dx : dy;
+      const stride = Math.sign(amount) * (axis === 'x' ? 1 : cols);
+      for (let i = 0; i < Math.abs(amount); i++) {
+        const next = current + stride;
+        if (!neighbors(maze, current).includes(next)) { valid = false; break; }
+        current = next;
+      }
+      if (!valid) break;
+      waypoints.push({ axis, cell: current });
+    }
+    if (valid && current === to) return waypoints;
+  }
+  return null;
+}
+
+// First try the real finger position with swept circle/wall collision. If a
+// tight corner blocks the explorer while the finger is already in an open
+// continuation, guide it along the corridor's centerline, then resume exact
+// finger tracking. Each correction goes through the same collision sweep;
+// the explorer is never teleported and the normal trail records every cell.
+export function moveToward(game, target) {
+  if (game.won || !Number.isFinite(target.x) || !Number.isFinite(target.y)) return false;
+  const { maze } = game;
+  const desired = {
+    x: clamp(target.x, COLLISION_RADIUS, maze.cols - COLLISION_RADIUS),
+    y: clamp(target.y, COLLISION_RADIUS, maze.rows - COLLISION_RADIUS),
+  };
+  let moved = sweepToward(game, desired);
+  const remaining = () => Math.hypot(game.position.x - desired.x, game.position.y - desired.y);
+  if (game.won || remaining() < .025) return moved;
+
+  const destination = cellAt(maze, desired);
+  if (destination === game.player) {
+    // A fast diagonal swipe may have lost part of one axis to a wall before
+    // clearing the corner. Catch up to the finger even in the same cell.
+    return sweepToward(game, desired) || moved;
+  }
+  let aim = desired;
+  let route = localCorridor(maze, game.player, destination);
+  if (!route && remaining() > .28) {
+    // A finger can brush slightly over the edge of the intended corridor.
+    // Accept that error only if exactly one neighboring cell has a clear
+    // local continuation. Never guess between two possible turns.
+    const x = destination % maze.cols, y = Math.floor(destination / maze.cols);
+    const nearby = [];
+    for (const { dx, dy } of DIRECTIONS) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= maze.cols || ny >= maze.rows) continue;
+      const cell = ny * maze.cols + nx;
+      if (cell === game.player) continue;
+      const projected = {
+        x: clamp(desired.x, nx + .001, nx + .999),
+        y: clamp(desired.y, ny + .001, ny + .999),
+      };
+      if (Math.hypot(projected.x - desired.x, projected.y - desired.y) > .18) continue;
+      const continuation = localCorridor(maze, game.player, cell);
+      if (continuation) nearby.push({ route: continuation, aim: projected });
+    }
+    if (nearby.length === 1) ({ route, aim } = nearby[0]);
+  }
+  if (!route) return moved;
+
+  // Align perpendicular to the first passage, not back to the center of the
+  // cell along the direction of travel. This avoids a noticeable backtrack.
+  const firstAxis = route[0].axis, origin = center(maze, game.player);
+  const align = firstAxis === 'x' ? { x: game.position.x, y: origin.y }
+    : { x: origin.x, y: game.position.y };
+  moved = sweepToward(game, align) || moved;
+
+  route.forEach(({ axis, cell }, index) => {
+    if (game.won) return;
+    const midpoint = center(maze, cell);
+    const final = index === route.length - 1;
+    // At the last cell, only go as far along the corridor as the actual
+    // finger. Do not pull the explorer all the way to its center unnecessarily.
+    const waypoint = !final ? midpoint : axis === 'x'
+      ? { x: aim.x, y: midpoint.y }
+      : { x: midpoint.x, y: aim.y };
+    moved = sweepToward(game, waypoint) || moved;
+  });
+  if (!game.won) moved = sweepToward(game, aim) || moved;
   return moved;
 }
 

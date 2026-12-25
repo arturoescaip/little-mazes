@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'little-mazes-' + self.registration.scope + '-';
-const CACHE_NAME = CACHE_PREFIX + 'v6';
+const CACHE_NAME = CACHE_PREFIX + 'v7';
 const APP_SHELL = [
   './', './index.html', './styles.css', './app.js', './maze.js',
   './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png'

@@ -234,3 +234,89 @@ test('touch grab has a generous physical minimum without shrinking on dense maze
   assert.ok(canGrabExplorer(game,{x:1.5,y:.5},24,'touch'));
   assert.equal(canGrabExplorer(game,{x:NaN,y:0},24,'touch'),false);
 });
+
+function corridorMaze(cols, rows, points) {
+  const cells=points.map(([x,y])=>y*cols+x);
+  const walls=new Uint8Array(cols*rows).fill(15);
+  for(let i=1;i<cells.length;i++){
+    const [x1,y1]=points[i-1], [x2,y2]=points[i];
+    const d=DIRECTIONS.find(d=>d.dx===x2-x1 && d.dy===y2-y1);
+    assert.ok(d);
+    walls[cells[i-1]] &= ~d.wall;
+    walls[cells[i]] &= ~d.opposite;
+  }
+  return {cols,rows,walls,start:cells[0],goal:cells.at(-1)};
+}
+
+test('corner assist catches up when a finger cuts across an inside wall', () => {
+  const maze=corridorMaze(3,4,[[0,0],[1,0],[1,1],[1,2],[1,3]]);
+  const game=createGame(maze);
+  moveToward(game,{x:1.21,y:.94});
+  assert.equal(game.player,1);
+  moveToward(game,{x:1.24,y:1.55});
+  assert.equal(game.player,4);
+  assert.ok(Math.abs(game.position.y-1.55)<.02);
+  assert.ok(game.position.x>=1.3399 && game.position.x<=1.51);
+  assert.ok(canOccupy(maze,game.position));
+  assert.deepEqual(game.trail,[0,1,4]);
+});
+
+test('dragging far ahead down the next straight corridor still rounds the nearby corner', () => {
+  const maze=corridorMaze(3,7,[[0,0],[1,0],[1,1],[1,2],[1,3],[1,4],[1,5],[1,6]]);
+  const game=createGame(maze);
+  moveToward(game,{x:1.24,y:5.5});
+  assert.equal(game.player,16);
+  assert.ok(Math.abs(game.position.y-5.5)<.02);
+  assert.ok(canOccupy(maze,game.position));
+  assert.deepEqual(game.trail,[0,1,4,7,10,13,16]);
+});
+
+test('a finger slightly past the side of an open corner can still guide the explorer', () => {
+  const maze=corridorMaze(3,4,[[0,0],[1,0],[1,1],[1,2],[1,3]]);
+  const game=createGame(maze);
+  moveToward(game,{x:1.18,y:.65});
+  // This point lies 0.08 cells outside the corridor, past its left wall.
+  moveToward(game,{x:.92,y:1.5});
+  assert.equal(game.player,4);
+  assert.ok(Math.abs(game.position.y-1.5)<.02);
+  assert.ok(game.position.x>=1.3399);
+  assert.ok(canOccupy(maze,game.position));
+});
+
+test('the corner assist works in all eight mirrored or rotated orientations', () => {
+  const transforms=[
+    ([x,y])=>[x,y],([x,y])=>[3-x,y],([x,y])=>[x,3-y],([x,y])=>[3-x,3-y],
+    ([x,y])=>[y,x],([x,y])=>[3-y,x],([x,y])=>[y,3-x],([x,y])=>[3-y,3-x],
+  ];
+  // Transform cell centers, then transform the off-center touch coordinates
+  // consistently (the center-to-center reflection uses a width of four).
+  for(const transform of transforms){
+    const points=[[0,0],[1,0],[1,1],[1,2],[1,3]].map(transform);
+    const maze=corridorMaze(4,4,points);
+    const game=createGame(maze);
+    const aim=transform([.74,1.05]);
+    moveToward(game,{x:aim[0]+.5,y:aim[1]+.5});
+    assert.equal(game.player,points[2][1]*4+points[2][0]);
+    assert.ok(canOccupy(maze,game.position));
+  }
+});
+
+test('corner assist never solves a U-turn detour behind a closed wall', () => {
+  const maze=corridorMaze(2,2,[[0,0],[0,1],[1,1],[1,0]]);
+  const game=createGame(maze);
+  for(let i=0;i<4;i++)moveToward(game,{x:1.5,y:.5});
+  assert.equal(game.player,0);
+  assert.equal(game.won,false);
+  assert.deepEqual(game.trail,[0]);
+  assert.ok(canOccupy(maze,game.position));
+});
+
+test('corner guidance does not overshoot a finger just entering a cell', () => {
+  const maze=corridorMaze(3,4,[[0,0],[1,0],[1,1],[1,2],[1,3]]);
+  const game=createGame(maze);
+  moveToward(game,{x:1.22,y:.7});
+  moveToward(game,{x:1.24,y:1.03});
+  assert.equal(game.player,4);
+  assert.ok(Math.abs(game.position.y-1.03)<.02);
+  assert.ok(canOccupy(maze,game.position));
+});
