@@ -229,7 +229,7 @@ export function cellAt(maze: Maze, point: Point) {
 // target so it remains forgiving even when maze cells get very small.
 export const MIN_TOUCH_GRAB_RADIUS_PX = 36;
 
-export function canGrabExplorer(game: Game, point: Point, cellPixels: number, pointerType = 'touch') {
+export function canGrabExplorer(game: Readonly<Pick<Game, 'won' | 'maze' | 'player' | 'position'>>, point: Point, cellPixels: number, pointerType = 'touch') {
   if (game.won || !Number.isFinite(point.x) || !Number.isFinite(point.y) || !(cellPixels > 0)) return false;
   const isTouch = pointerType !== 'mouse';
   const radius = isTouch ? Math.max(.9, MIN_TOUCH_GRAB_RADIUS_PX / cellPixels) : .75;
