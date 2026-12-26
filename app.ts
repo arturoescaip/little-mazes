@@ -1,27 +1,39 @@
-import { generateMaze, createGame, moveBy, moveToward, canGrabExplorer, LEVELS, PLAYER_RADIUS, dimensionsForLevel, snapshotGame, restoreGame } from './maze.js';
+import { generateMaze, createGame, moveBy, moveToward, canGrabExplorer, LEVELS, PLAYER_RADIUS, dimensionsForLevel } from './maze.js';
 import { playConfetti } from './celebration.js';
 import { HintCoach } from './hints.js';
 import { ExplorerMotion } from './explorer.js';
 import { SoundEffects } from './sounds.js';
 import { fitBoardWidth } from './layout.js';
-import { GEM_COLORS, CHARACTERS, characterFor, placeGems, restoreGems, collectGem, restoreCollection, nextGoal, awardGem } from './rewards.js';
+import { GEM_COLORS, CHARACTERS, characterFor, placeGems, collectGem, restoreCollection, nextGoal, awardGem } from './rewards.js';
 
-const $ = id => document.getElementById(id);
-const canvas = $('maze'), ctx = canvas.getContext('2d');
+import type { Point } from './maze.js';
+import type { GemColor, CharacterId, MazeGame } from './rewards.js';
+import { loadPreferences, savePreferences as persistPreferences, loadProgress, saveProgress } from './storage.js';
+import type { MazeKey } from './storage.js';
+import { requiredElement as $, requiredContext, closestButton } from './dom.js';
+import { renderBoard, renderExplorer } from './renderer.js';
+import type { BoardLayout } from './renderer.js';
+const canvas = $('maze', 'canvas'), ctx = requiredContext(canvas);
 const boardArea = $('board-area'), boardWrap = $('board-wrap');
-const app = document.querySelector('.app');
-const explorerLayer = $('explorer-layer'), ex = explorerLayer.getContext('2d');
-const settings = $('settings-dialog'), settingsButton = $('settings-button');
+const app = (() => {
+  const element = document.querySelector<HTMLElement>('.app');
+  if (!element) throw new Error('Missing app container');
+  return element;
+})();
+const explorerLayer = $('explorer-layer', 'canvas'), ex = explorerLayer.getContext('2d');
+const settings = $('settings-dialog', 'dialog'), settingsButton = $('settings-button', 'button');
 const motion = new ExplorerMotion();
-const charactersDialog = $('characters-dialog'), characterButton = $('character-button');
+const charactersDialog = $('characters-dialog', 'dialog'), characterButton = $('character-button', 'button');
 const modalOpen = () => settings.open || charactersDialog.open;
-let sparkleColor = '#e7ab32', pickedGems = [];
-let explorerFrame = null, blinkTimer = null;
+let sparkleColor = '#e7ab32';
+let pickedGems: GemColor[] = [];
+let explorerFrame: number | null = null;
+let blinkTimer: ReturnType<typeof setTimeout> | null = null;
 const landscape = window.matchMedia('(orientation: landscape) and (min-width: 520px)');
 const portrait = window.matchMedia('(orientation: portrait)');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-const confetti = $('confetti'), win = $('win'), scoreBadge = $('score-badge');
-let cancelConfetti = null;
+const confetti = $('confetti', 'canvas'), win = $('win'), scoreBadge = $('score-badge');
+let cancelConfetti: (() => void) | null = null;
 
 function stopCelebration() {
   cancelConfetti?.();
@@ -38,64 +50,27 @@ function celebrateWin() {
   scoreBadge.classList.add('is-celebrating');
   cancelConfetti = playConfetti(confetti, stopCelebration);
 }
-const preferencesKey = 'little-mazes.preferences.v1';
-const gamesKey = 'little-mazes.games.v1';
-
-function loadPreferences() {
-  try {
-    const p = JSON.parse(localStorage.getItem(preferencesKey) || '{}');
-    // Preserve the previous score and migrate the old difficulty menu.
-    const legacyLevel = p.difficulty === 'hard' ? 5 : p.difficulty === 'medium' ? 3 : p.size > 5 ? 2 : 1;
-    return {
-      level: Number.isInteger(p.level) && p.level >= 1 && p.level <= LEVELS.length ? p.level : legacyLevel,
-      score: Number.isSafeInteger(p.score) && p.score >= 0 ? p.score : 0,
-      sound: p.sound !== false, animations: p.animations !== false,
-    };
-  } catch { return { level: 1, score: 0, sound: true, animations: true }; }
-}
 const prefs = loadPreferences();
 const sounds = new SoundEffects({ enabled: prefs.sound });
 const animationsEnabled = () => prefs.animations && !reducedMotion.matches;
-function savePreferences() {
-  try { localStorage.setItem(preferencesKey, JSON.stringify(prefs)); return true; }
-  catch { return false; /* Play still works. */ }
-}
+const savePreferences = () => persistPreferences(prefs);
 
-$('score').textContent = prefs.score;
+$('score').textContent = String(prefs.score);
 
-let collection = restoreCollection();
-function loadGames() {
-  const result = new Map();
-  try {
-    const saved = JSON.parse(localStorage.getItem(gamesKey) || '{}');
-    collection = restoreCollection(saved._collection);
-    for (const [key, snapshot] of Object.entries(saved)) {
-      const match = /^(portrait|landscape):([1-5])$/.exec(key);
-      if (!match) continue;
-      const game = restoreGame(snapshot), size = LEVELS[Number(match[2]) - 1].size;
-      if (!game || game.maze.rows !== size) continue;
-      if (match[1] === 'portrait' ? game.maze.cols !== size : game.maze.cols <= size) continue;
-      game.gems = restoreGems(game, snapshot.gems);
-      result.set(key, game);
-    }
-  } catch { /* An absent or invalid save never blocks play. */ }
-  return result;
-}
-const games = loadGames();
+const progress = loadProgress();
+let collection = progress.collection;
+const games = progress.games;
+const saveGames = () => saveProgress(games, collection);
 
-function saveGames() {
-  try {
-    localStorage.setItem(gamesKey, JSON.stringify({
-      ...Object.fromEntries([...games].map(([key, game]) => [key, { ...snapshotGame(game), gems: game.gems }])),
-      _collection: collection,
-    }));
-    return true;
-  } catch { return false; /* The session still retains progress if storage is unavailable. */ }
-}
-
-let game, pointer = null, finger = null, grabOffset = null;
-const hintButton = $('hint-button');
-let coach = null, hintPath = [], hintTimer = null, hintSuggested = false;
+let game: MazeGame;
+let pointer: number | null = null;
+let finger: Point | null = null;
+let grabOffset: Point | null = null;
+const hintButton = $('hint-button', 'button');
+let coach: HintCoach | null = null;
+let hintPath: number[] = [];
+let hintTimer: ReturnType<typeof setInterval> | null = null;
+let hintSuggested = false;
 
 function updateHintButton() {
   hintButton.disabled = game.won;
@@ -160,18 +135,20 @@ function toggleHint() {
   if (hintPath.length) { vibrate(12); sparkleColor = '#e7ab32'; motion.hint(performance.now()); sounds.play('hint'); }
   draw();
 }
-let ownerType = null;
-const contacts = new Set();
-const ignoredContacts = new Set();
-const buttonPresses = new Map();
-const hintPresses = new Set();
-let pendingClick = null, contactEpoch = 0;
+let ownerType: string | null = null;
+const contacts = new Set<number>();
+const ignoredContacts = new Set<number>();
+const buttonPresses = new Map<number, HTMLButtonElement>();
+const hintPresses = new Set<number>();
+interface PendingClick { button: HTMLButtonElement; pointerId: number; until: number }
+let pendingClick: PendingClick | null = null;
+let contactEpoch = 0;
 const capture = { capture: true, passive: false };
 
-function prevent(event) {
+function prevent(event: Event) {
   if (event.cancelable !== false) event.preventDefault();
 }
-function block(event) {
+function block(event: Event) {
   prevent(event);
   event.stopImmediatePropagation();
 }
@@ -188,7 +165,7 @@ for (const type of ['selectstart', 'contextmenu', 'dragstart', 'gesturestart', '
 }
 document.addEventListener('selectionchange', clearSelection);
 clearSelection();
-let layout = { width: 1, height: 1, offsetX: 0, offsetY: 0, unit: 1 };
+let layout: BoardLayout = { width: 1, height: 1, offsetX: 0, offsetY: 0, unit: 1 };
 
 function fitBoard() {
   if (!game) return;
@@ -207,14 +184,16 @@ function fitBoard() {
 }
 
 function syncLevel() {
-  $('level-number').textContent = prefs.level;
+  $('level-number').textContent = String(prefs.level);
   $('level-indicator').setAttribute('aria-label', 'Difficulty ' + prefs.level + ' of ' + LEVELS.length);
-  [...$('level-bars').children].forEach((bar, i) => bar.classList.toggle('filled', i < prefs.level));
-  $('level-down').disabled = prefs.level === 1;
-  $('level-up').disabled = prefs.level === LEVELS.length;
+  Array.from($('level-bars').children).forEach((bar, i) => bar.classList.toggle('filled', i < prefs.level));
+  $('level-down', 'button').disabled = prefs.level === 1;
+  $('level-up', 'button').disabled = prefs.level === LEVELS.length;
 }
 
-function openMaze(mode = 'resume') {
+type MazeMode = 'resume' | 'restart' | 'new';
+
+function openMaze(mode: MazeMode = 'resume') {
   sounds.stop();
   stopCelebration();
   stopExplorerMotion(); motion.reset();
@@ -227,17 +206,16 @@ function openMaze(mode = 'resume') {
   pointer = null; finger = null; grabOffset = null; ownerType = null;
   if (oldPointer !== null && canvas.hasPointerCapture(oldPointer)) try { canvas.releasePointerCapture(oldPointer); } catch { /* Capture may already be gone. */ }
   const horizontal = landscape.matches;
-  const key = (horizontal ? 'landscape:' : 'portrait:') + prefs.level;
+  const key: MazeKey = `${horizontal ? 'landscape' : 'portrait'}:${prefs.level}`;
   const saved = games.get(key);
   if (mode === 'restart' && saved) {
-    game = createGame(saved.maze);
-    game.gems = saved.gems;
+    game = { ...createGame(saved.maze), gems: saved.gems };
   }
   else if (mode === 'new' || !saved) {
     const aspect = boardArea.clientHeight > 0 ? boardArea.clientWidth / boardArea.clientHeight : 1.7;
     const { cols, rows, difficulty } = dimensionsForLevel(prefs.level, horizontal, aspect);
-    game = createGame(generateMaze(cols, rows, difficulty));
-    game.gems = placeGems(game.maze);
+    const maze = generateMaze(cols, rows, difficulty);
+    game = { ...createGame(maze), gems: placeGems(maze) };
   } else game = saved;
   pickedGems = [];
   game.onEnterCell = cell => {
@@ -255,54 +233,7 @@ function openMaze(mode = 'resume') {
   return saveGames();
 }
 
-function center(index) {
-  return [index % game.maze.cols + .5, Math.floor(index / game.maze.cols) + .5];
-}
-
-function star(x, y, outer, inner) {
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const angle = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? inner : outer;
-    const px = x + Math.cos(angle) * r, py = y + Math.sin(angle) * r;
-    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-}
-
-function drawHint() {
-  if (hintPath.length < 2 || game.won) return;
-  // Gold dotted breadcrumbs stand out above the mint trail, including
-  // when the correct direction is to backtrack. The tip stays in its cell.
-  const points = hintPath.map(center);
-  ctx.beginPath();
-  ctx.moveTo(...points[0]);
-  for (const point of points.slice(1)) ctx.lineTo(...point);
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.setLineDash([]);
-  ctx.strokeStyle = '#fff2bb';
-  ctx.lineWidth = .27;
-  ctx.stroke();
-  ctx.setLineDash([.08, .19]);
-  ctx.strokeStyle = '#bb7813';
-  ctx.lineWidth = .15;
-  ctx.stroke();
-  ctx.setLineDash([]);
-  const [x,y] = points.at(-1), [prevX,prevY] = points.at(-2);
-  const dx = x - prevX, dy = y - prevY;
-  ctx.beginPath();
-  ctx.moveTo(x + dx*.23, y + dy*.23);
-  ctx.lineTo(x - dx*.19 - dy*.22, y - dy*.19 + dx*.22);
-  ctx.lineTo(x - dx*.19 + dy*.22, y - dy*.19 - dx*.22);
-  ctx.closePath();
-  ctx.fillStyle = '#bb7813';
-  ctx.fill();
-  ctx.strokeStyle = '#fff2bb';
-  ctx.lineWidth = .035;
-  ctx.stroke();
-}
-
-function gemIcon(color) {
+function gemIcon(color?: GemColor) {
   const el = document.createElement('span');
   el.className = 'gem-icon' + (color ? ' is-filled' : '');
   el.setAttribute('aria-hidden', 'true');
@@ -334,7 +265,7 @@ function syncRewards(animate = false) {
   characterButton.setAttribute('aria-label', 'Choose explorer. Current: ' + characterFor(collection.selected).name);
 }
 
-function showCharacter(element, id) {
+function showCharacter(element: HTMLElement, id: CharacterId) {
   const character = characterFor(id);
   element.textContent = character.id === 'explorer' ? '' : character.icon;
   element.classList.toggle('green-face', character.id === 'explorer');
@@ -396,95 +327,14 @@ charactersDialog.addEventListener('close', () => {
   drawExplorer();
 });
 
-function drawGem(x, y, color) {
-  // Faceted gem silhouette, small enough to leave the walls and hints clear.
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(.014, .014);
-  ctx.beginPath();
-  ctx.moveTo(-12, -18); ctx.lineTo(12, -18); ctx.lineTo(20, -5);
-  ctx.lineTo(0, 23); ctx.lineTo(-20, -5); ctx.closePath();
-  ctx.fillStyle = GEM_COLORS[color]; ctx.fill();
-  ctx.strokeStyle = '#594b54'; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-12, -18); ctx.lineTo(-7, -5); ctx.lineTo(7, -5); ctx.lineTo(12, -18);
-  ctx.moveTo(-20, -5); ctx.lineTo(20, -5);
-  ctx.moveTo(-7, -5); ctx.lineTo(0, 23); ctx.lineTo(7, -5);
-  ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.restore();
-}
-
 function draw() {
   if (!game) return;
   const held = pointer !== null && !game.won;
-  canvas.classList.toggle("is-dragging", held);
-  app.classList.toggle("is-dragging", pointer !== null);
-  const width = canvas.clientWidth, height = canvas.clientHeight;
-  if (width <= 0 || height <= 0) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const pixelsWide = Math.round(width * dpr), pixelsHigh = Math.round(height * dpr);
-  if (canvas.width !== pixelsWide || canvas.height !== pixelsHigh) {
-    canvas.width = pixelsWide; canvas.height = pixelsHigh;
-  }
-  const { cols, rows, walls, start, goal } = game.maze;
-  const wall = Math.max(1.2, Math.min(5.5, width / cols * .085, height / rows * .085));
-  const margin = wall * .6;
-  const unit = Math.min((width - margin * 2) / cols, (height - margin * 2) / rows);
-  const offsetX = (width - unit * cols) / 2, offsetY = (height - unit * rows) / 2;
-  layout = { width, height, offsetX, offsetY, unit };
-  ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-  ctx.translate(offsetX, offsetY);
-  ctx.scale(unit, unit);
-  ctx.fillStyle = '#fefcf3';
-  ctx.fillRect(0, 0, cols, rows);
-
-  // Subtle alternating path cells support spatial orientation.
-  ctx.fillStyle = '#f5f4e9';
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) if ((x + y) % 2 === 0) ctx.fillRect(x, y, 1, 1);
-  }
-  const [sx, sy] = center(start);
-  ctx.fillStyle = '#dcecdc'; ctx.fillRect(sx - .44, sy - .44, .88, .88);
-  const [gx, gy] = center(goal);
-  ctx.fillStyle = '#fff1bc'; ctx.fillRect(gx - .46, gy - .46, .92, .92);
-
-  // Trail disappears as the explorer backtracks.
-  if (game.trail.length > 1 || Math.hypot(game.position.x - sx, game.position.y - sy) > .01) {
-    ctx.beginPath();
-    for (let i = 0; i < game.trail.length; i++) {
-      const [x, y] = center(game.trail[i]);
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.lineTo(game.position.x, game.position.y);
-    ctx.strokeStyle = held ? '#69bc91' : '#aad8bc'; ctx.lineWidth = held ? .30 : .24; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
-  }
-
-  drawHint();
-  if (!game.won) for (const gem of game.gems) drawGem(...center(gem.cell), gem.color);
-
-  ctx.strokeStyle = '#35594e'; ctx.lineWidth = wall / unit; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.beginPath();
-  for (let i = 0; i < walls.length; i++) {
-    const x = i % cols, y = Math.floor(i / cols), w = walls[i];
-    if (w & 1) { ctx.moveTo(x, y); ctx.lineTo(x + 1, y); }
-    if (w & 8) { ctx.moveTo(x, y); ctx.lineTo(x, y + 1); }
-    if (x === cols - 1 && w & 2) { ctx.moveTo(x + 1, y); ctx.lineTo(x + 1, y + 1); }
-    if (y === rows - 1 && w & 4) { ctx.moveTo(x, y + 1); ctx.lineTo(x + 1, y + 1); }
-  }
-  ctx.stroke();
-
-  if (!game.won) {
-    star(gx, gy + .035, .34, .16); ctx.fillStyle = '#d99b28'; ctx.fill();
-    star(gx, gy, .34, .16); ctx.fillStyle = '#f7c54c'; ctx.fill();
-    ctx.strokeStyle = '#c1801e'; ctx.lineWidth = .025; ctx.stroke();
-  }
-
-  const { x: px, y: py } = game.position;
-  if (held && finger && Math.hypot(finger.x - px, finger.y - py) > .4 &&
-      finger.x >= 0 && finger.y >= 0 && finger.x <= cols && finger.y <= rows) {
-    ctx.beginPath(); ctx.arc(finger.x, finger.y, .14, 0, Math.PI * 2);
-    ctx.strokeStyle = '#d28d2c'; ctx.lineWidth = .045; ctx.stroke();
-  }
+  canvas.classList.toggle('is-dragging', held);
+  app.classList.toggle('is-dragging', pointer !== null);
+  const nextLayout = renderBoard(canvas, ctx, game, hintPath, finger, held, window.devicePixelRatio || 1);
+  if (!nextLayout) return;
+  layout = nextLayout;
   drawExplorer();
 }
 
@@ -500,66 +350,11 @@ function motionAvailable() {
 
 function drawExplorer() {
   if (!game || !ex) return;
-  const { x: px, y: py } = game.position;
   const held = pointer !== null && !game.won;
   const enabled = motionAvailable();
   const pose = motion.pose(performance.now(), held, enabled, game.won);
-  // A small independently positioned canvas keeps blinks and expressions
-  // off the large maze canvas, particularly on high-DPI tablets.
-  const size = Math.max(1, Math.ceil(layout.unit * 1.45));
-  const pixels = Math.max(1, Math.round(size * Math.min(window.devicePixelRatio || 1, 2)));
-  if (explorerLayer.width !== pixels || explorerLayer.height !== pixels) {
-    explorerLayer.width = explorerLayer.height = pixels;
-  }
-  explorerLayer.style.width = explorerLayer.style.height = size + 'px';
-  const left = (canvas.offsetLeft || 0) + layout.offsetX + px * layout.unit - size / 2;
-  const top = (canvas.offsetTop || 0) + layout.offsetY + py * layout.unit - size / 2;
-  explorerLayer.style.transform = `translate3d(${left}px,${top}px,0)`;
-  const scale = pixels / size * layout.unit;
-  ex.setTransform(1, 0, 0, 1, 0, 0);
-  ex.clearRect(0, 0, pixels, pixels);
-  ex.setTransform(scale, 0, 0, scale, pixels / 2 - px * scale, pixels / 2 - py * scale);
-  if (held) {
-    ex.beginPath(); ex.arc(px, py, .45, 0, Math.PI * 2);
-    ex.fillStyle = 'rgba(65, 164, 115, .20)'; ex.fill();
-    ex.beginPath(); ex.arc(px, py, .38, 0, Math.PI * 2);
-    ex.strokeStyle = '#177351'; ex.lineWidth = .045; ex.stroke();
-    ex.beginPath(); ex.arc(px, py, .335, 0, Math.PI * 2);
-    ex.strokeStyle = '#fffdf7'; ex.lineWidth = .045; ex.stroke();
-  }
-  if (pose.sparkle > 0) {
-    ex.fillStyle = sparkleColor;
-    for (const [dx, dy] of [[-.48,-.36],[.48,-.36],[0,.58]]) {
-      const x = px+dx, y = py+dy, r = .025 + .085*pose.sparkle;
-      ex.beginPath(); ex.moveTo(x,y-r); ex.lineTo(x+r*.35,y-r*.35); ex.lineTo(x+r,y);
-      ex.lineTo(x+r*.35,y+r*.35); ex.lineTo(x,y+r); ex.lineTo(x-r*.35,y+r*.35);
-      ex.lineTo(x-r,y); ex.lineTo(x-r*.35,y-r*.35); ex.closePath(); ex.fill();
-    }
-  }
-  const a = scale * pose.sx, b = scale * pose.sy;
-  ex.setTransform(a, 0, 0, b, pixels / 2 - px*a, pixels / 2 - py*b);
-  if (collection.selected !== 'explorer') {
-    const character = characterFor(collection.selected);
-    ex.setTransform(pose.sx, 0, 0, pose.sy, pixels / 2, pixels / 2);
-    ex.font = `${scale * .66}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
-    ex.textAlign = 'center'; ex.textBaseline = 'middle';
-    ex.fillText(character.icon, 0, scale * .025);
-  } else {
-    ex.fillStyle = '#23604c'; ex.beginPath(); ex.arc(px, py + .025, PLAYER_RADIUS, 0, Math.PI * 2); ex.fill();
-    ex.fillStyle = held ? '#3ab87e' : '#53a779'; ex.beginPath(); ex.arc(px, py, PLAYER_RADIUS, 0, Math.PI * 2); ex.fill();
-    ex.strokeStyle = '#23604c'; ex.lineWidth = .025; ex.stroke();
-    for (const eye of [-.11, .11]) {
-      if (pose.blink) {
-        ex.beginPath(); ex.moveTo(px+eye-.05, py-.055); ex.lineTo(px+eye+.05, py-.055);
-        ex.strokeStyle = '#203f36'; ex.lineWidth = .027; ex.stroke();
-      } else {
-        ex.fillStyle = '#f4f8e9'; ex.beginPath(); ex.arc(px+eye, py-.065, .072, 0, Math.PI*2); ex.fill();
-        ex.fillStyle = '#203f36'; ex.beginPath(); ex.arc(px+eye+pose.x*.028, py-.065+pose.y*.028, .032, 0, Math.PI*2); ex.fill();
-      }
-    }
-    ex.beginPath(); ex.arc(px, py + .04, .09, .08, Math.PI - .08);
-    ex.strokeStyle = '#203f36'; ex.lineWidth = .027; ex.stroke();
-  }
+  renderExplorer(canvas, explorerLayer, ex, layout, game.position, held, pose,
+    collection.selected, sparkleColor, window.devicePixelRatio || 1);
   if (pose.active && explorerFrame === null) {
     explorerFrame = requestAnimationFrame(() => { explorerFrame = null; drawExplorer(); });
   }
@@ -570,8 +365,6 @@ function drawExplorer() {
         motion.blink(performance.now()); drawExplorer();
       }
     }, 4000 + Math.random() * 3000);
-    // Node's test harness need not wait for an idle animation.
-    blinkTimer?.unref?.();
   }
 }
 
@@ -584,7 +377,8 @@ function syncSettings() {
   drawExplorer();
 }
 
-let resetIntent = null;
+type ResetIntent = 'collection' | 'all';
+let resetIntent: ResetIntent | null = null;
 
 function showResetOptions({ focus = false } = {}) {
   const previous = resetIntent;
@@ -595,7 +389,7 @@ function showResetOptions({ focus = false } = {}) {
   if (focus && previous) $(previous === 'collection' ? 'reset-collection' : 'reset-progress').focus();
 }
 
-function requestReset(kind) {
+function requestReset(kind: ResetIntent) {
   if (!settings.open || pointer !== null || resetIntent) return;
   resetIntent = kind;
   $('reset-status').hidden = true;
@@ -619,7 +413,7 @@ function confirmReset() {
     prefs.score = 0;
     prefs.level = 1;
     games.clear();
-    $('score').textContent = prefs.score;
+    $('score').textContent = String(prefs.score);
     prefsSaved = savePreferences();
   } else {
     // Keep exact mazes and movement progress, but give the new collection
@@ -680,7 +474,7 @@ $('animations-toggle').addEventListener('click', () => {
 
 function afterMove() {
   if (pickedGems.length) {
-    sparkleColor = GEM_COLORS[pickedGems.at(-1)];
+    sparkleColor = GEM_COLORS[pickedGems[pickedGems.length - 1]];
     pickedGems = [];
     motion.hint(performance.now());
     syncRewards(true);
@@ -693,7 +487,7 @@ function afterMove() {
   prefs.score++;
   savePreferences();
   saveGames();
-  $('score').textContent = prefs.score;
+  $('score').textContent = String(prefs.score);
   vibrate([25, 35, 25]);
   sounds.play('win');
   win.hidden = false;
@@ -702,16 +496,16 @@ function afterMove() {
   $('next').focus({ preventScroll: true });
 }
 
-function vibrate(pattern) {
+function vibrate(pattern: number | number[]) {
   try { navigator.vibrate?.(pattern); } catch { /* Optional haptics; visual feedback always works. */ }
 }
 
-function point(event) {
+function point(event: Pick<PointerEvent, 'clientX' | 'clientY'>): Point {
   const r = canvas.getBoundingClientRect();
   return { x: ((event.clientX - r.left) * layout.width / r.width - layout.offsetX) / layout.unit,
     y: ((event.clientY - r.top) * layout.height / r.height - layout.offsetY) / layout.unit };
 }
-function startDrag(event) {
+function startDrag(event: PointerEvent) {
   if (modalOpen() || game.won || pointer !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
   const p = point(event);
   if (!canGrabExplorer(game, p, layout.unit, event.pointerType)) return;
@@ -739,8 +533,8 @@ function startDrag(event) {
 // Include the small frame around the maze as well as the canvas, so a
 // player near a maze edge is still easy to grab.
 boardWrap.addEventListener('pointerdown', startDrag);
-function drag(event) {
-  if (pointer !== event.pointerId || game.won) return;
+function drag(event: PointerEvent) {
+  if (pointer !== event.pointerId || game.won || !grabOffset || !finger) return;
   const samples = event.getCoalescedEvents?.() || [];
   let moved = false;
   const before = { ...game.position };
@@ -752,7 +546,7 @@ function drag(event) {
   if (moved) { motion.look(game.position.x-before.x, game.position.y-before.y); afterMove(); }
   else { motion.bump(performance.now(), finger.x + grabOffset.x - before.x, finger.y + grabOffset.y - before.y); noteHintAttempt(); draw(); }
 }
-function releaseOwner(id, deliberate = false) {
+function releaseOwner(id: number, deliberate = false) {
   if (pointer !== id) return;
   pointer = null; finger = null; grabOffset = null; ownerType = null;
   try {
@@ -784,7 +578,7 @@ document.addEventListener('pointerdown', event => {
   if (pointer === id && event.pointerType !== 'mouse') releaseOwner(id);
   contacts.add(id);
   pendingClick = null;
-  const button = event.target?.closest?.('button');
+  const button = closestButton(event.target);
   // Hints cannot reset or alter the maze. Arm one independent tap, even
   // with an explorer drag in progress. Use pointerup directly: Safari
   // need not synthesize a click for a non-primary touch.
@@ -815,7 +609,7 @@ document.addEventListener('pointermove', event => {
   drag(event);
 }, capture);
 
-function releasedOnHint(event) {
+function releasedOnHint(event: PointerEvent) {
   // Touch pointers may be implicitly captured by the original button even
   // when their release is elsewhere. Allow a little edge tolerance, but
   // don't trigger a hint for a drag that left the button.
@@ -825,10 +619,10 @@ function releasedOnHint(event) {
     return event.clientX >= rect.left - slop && event.clientX <= rect.right + slop &&
       event.clientY >= rect.top - slop && event.clientY <= rect.bottom + slop;
   }
-  return event.target?.closest?.('button') === hintButton;
+  return closestButton(event.target) === hintButton;
 }
 
-function endContact(event, cancelled) {
+function endContact(event: PointerEvent, cancelled: boolean) {
   const id = event.pointerId;
   contacts.delete(id);
   const pressedHint = hintPresses.delete(id);
@@ -852,7 +646,7 @@ function endContact(event, cancelled) {
     releaseOwner(id, !cancelled);
     return;
   }
-  if (!cancelled && pointer === null && pressedButton && event.target?.closest?.('button') === pressedButton) {
+  if (!cancelled && pointer === null && pressedButton && closestButton(event.target) === pressedButton) {
     pendingClick = { button: pressedButton, pointerId: id, until: Date.now() + 700 };
   }
 }
@@ -870,12 +664,14 @@ canvas.addEventListener('lostpointercapture', event => {
 // deliberate button press. Keyboard/assistive clicks (detail 0) remain
 // usable when no drag is active.
 document.addEventListener('click', event => {
-  const button = event.target?.closest?.('button');
+  const button = closestButton(event.target);
   if (!button) return;
   if (pointer !== null) { block(event); return; }
-  if (event.detail === 0 && !(event.pointerId > 0) && !event.pointerType) return;
+  const pointerId = 'pointerId' in event && typeof event.pointerId === 'number' ? event.pointerId : 0;
+  const pointerType = 'pointerType' in event && typeof event.pointerType === 'string' ? event.pointerType : '';
+  if (event.detail === 0 && !(pointerId > 0) && !pointerType) return;
   const valid = pendingClick?.button === button && Date.now() <= pendingClick.until &&
-    (!(event.pointerId > 0) || event.pointerId === pendingClick.pointerId);
+    (!(pointerId > 0) || pointerId === pendingClick.pointerId);
   pendingClick = null;
   if (!valid) block(event);
 }, capture);
@@ -889,7 +685,7 @@ document.addEventListener('touchstart', event => {
 document.addEventListener('touchmove', event => {
   if (pointer !== null || event.touches.length > 1) prevent(event);
 }, capture);
-function recoverTouchEnd(event) {
+function recoverTouchEnd(event: TouchEvent) {
   if (event.touches.length !== 0) return;
   // Let the normal pointerup/cancel handlers run first.
   const original = pointer, originalGrab = grabOffset, epoch = contactEpoch;
@@ -912,15 +708,18 @@ function resetInput() {
   else saveGames();
   clearSelection();
 }
+const keyboardDirections = new Map<string, readonly [number, number]>([
+  ['ArrowUp', [0, -1]], ['ArrowRight', [1, 0]], ['ArrowDown', [0, 1]], ['ArrowLeft', [-1, 0]],
+]);
 canvas.addEventListener('keydown', event => {
-  const direction = { ArrowUp: [0,-1], ArrowRight: [1,0], ArrowDown: [0,1], ArrowLeft: [-1,0] }[event.key];
+  const direction = keyboardDirections.get(event.key);
   if (!direction || pointer !== null || game.won || modalOpen()) return;
   event.preventDefault();
   if (moveBy(game, ...direction)) { motion.look(...direction); afterMove(); if (!game.won) saveGames(); }
   else noteHintAttempt();
 });
 
-function changeLevel(delta) {
+function changeLevel(delta: number) {
   if (pointer !== null || modalOpen()) return;
   const next = prefs.level + delta;
   if (next < 1 || next > LEVELS.length) return;
@@ -960,7 +759,7 @@ syncSettings();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.16';
+  connection.textContent = 'Ready for offline play · v0.17';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {

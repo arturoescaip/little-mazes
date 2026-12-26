@@ -1,11 +1,16 @@
 {
   "name": "little-mazes",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test",
-    "test:layout": "node scripts/check-layout.mjs",
-    "start": "python3 -m http.server 8000"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.sw.json --noEmit",
+    "build": "node scripts/build.mjs",
+    "test": "npm run build && node --test tests/*.test.js",
+    "test:layout": "npm run build && node scripts/check-layout.mjs",
+    "start": "npm run build && python3 -m http.server 8000 --directory dist"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
   }
 }

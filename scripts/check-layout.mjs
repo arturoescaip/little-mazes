@@ -5,19 +5,22 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { neighbors } from '../maze.js';
+import { neighbors } from '../dist/maze.js';
 
 const require = createRequire(import.meta.url);
 let playwright;
 try { playwright = require('playwright'); }
 catch { throw new Error('Browser layout checks require Playwright. See README.'); }
 const engine = process.env.BROWSER || 'webkit';
-const root = fileURLToPath(new URL('../', import.meta.url));
+const root = fileURLToPath(new URL('../dist/', import.meta.url));
+const basePath = '/little-mazes/';
 const mime = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.mp3':'audio/mpeg','.webmanifest':'application/manifest+json'};
 const server = createServer(async (req,res) => {
   try {
     const pathname = new URL(req.url, 'http://localhost').pathname;
-    const file = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
+    if (!pathname.startsWith(basePath)) throw new Error('outside repository subpath');
+    const relativePath = pathname.slice(basePath.length) || 'index.html';
+    const file = resolve(root, relativePath);
     if (!file.startsWith(root.endsWith(sep) ? root : root + sep)) throw new Error('invalid path');
     const data = await readFile(file);
     res.writeHead(200, {'Content-Type': mime[extname(file)] || 'application/octet-stream'});
@@ -25,7 +28,7 @@ const server = createServer(async (req,res) => {
   } catch { res.writeHead(404); res.end(); }
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
-const url = 'http://127.0.0.1:' + server.address().port;
+const url = 'http://127.0.0.1:' + server.address().port + basePath;
 const cases = [
   ['phone portrait',430,932,3], ['phone landscape',932,430,3],
   ['mini portrait',744,1133,2], ['mini landscape',1133,744,2],
@@ -92,6 +95,10 @@ try {
       await page.locator('#reset-cancel').tap();
       assert.deepEqual(await save(),before,name+' cancel retains progress');
       await page.locator('#settings-close').tap();
+      // Closing a native dialog queues its close handler, which restores
+      // focus to the gear. Wait until that handler completes before typing.
+      await page.waitForFunction(() => document.querySelector('#settings-button').getAttribute('aria-expanded') === 'false');
+      await page.locator('#maze').focus();
 
       // Solve a maze using keyboard input so both the normal and unlock
       // celebrations are checked at their rendered viewport size.
@@ -99,6 +106,7 @@ try {
       for(const cell of pathTo(snap.maze,current,snap.maze.goal)) {
         const delta=cell-current;
         await page.locator('#maze').press(delta===1?'ArrowRight':delta===-1?'ArrowLeft':delta===snap.maze.cols?'ArrowDown':'ArrowUp');
+        assert.equal((await save())[key].player,cell,name+' keyboard reaches expected cell');
         current=cell;
       }
       assert.ok(inViewport(await page.locator('.win-card').boundingBox(),width,height),name+' win card fits');

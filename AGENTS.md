@@ -12,3 +12,5 @@ An original, child-friendly maze PWA, for phone and tablet touchscreens.
 - Keep maze generation and movement separate from rendering. Test solvability, reciprocal walls, movement, and input handling.
 - Prefer simple, maintainable code. Run `npm test` before submitting changes. Test touch and offline behavior when changing them.
 - When changing app-shell assets, increment the service-worker cache version and update its precache list.
+
+- Prefer idiomatic TypeScript: strict checking, pure functions for domain calculations, readonly value contracts, composition and explicit dependencies; classes only for meaningful state/lifecycle, and no inheritance unless clearly justified. Validate untrusted stored data at runtime. During incremental migration, do not disable strict checking on TypeScript modules. Build and test generated assets in dist; never commit generated output.

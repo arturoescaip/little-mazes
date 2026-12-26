@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, access } from 'node:fs/promises';
+import { readFile, access, readdir } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
-const root = new URL('../', import.meta.url);
+const root = new URL('../dist/', import.meta.url);
 const scope = 'https://example.test/little-mazes/';
 
 test('manifest paths and service worker cache support repository subpaths and offline navigation', async () => {
@@ -54,11 +54,14 @@ test('manifest paths and service worker cache support repository subpaths and of
   assert.match(String(await offlineFetch('./maze.js', 'cors')), /generateMaze/);
   const app = String(await offlineFetch('./app.js', 'cors'));
   assert.match(app, /openMaze/);
+  assert.match(String(await offlineFetch('./storage.js', 'cors')), /loadProgress/);
+  assert.match(String(await offlineFetch('./dom.js', 'cors')), /requiredElement/);
+  assert.match(String(await offlineFetch('./renderer.js', 'cors')), /renderBoard/);
   assert.match(app, /celebrateWin/);
   assert.match(String(await offlineFetch('./celebration.js', 'cors')), /playConfetti/);
   assert.match(String(await offlineFetch('./hints.js', 'cors')), /HintCoach/);
   assert.match(html, /id="settings-dialog"/);
-  const { version } = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
+  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   const release = 'v' + version.split('.').slice(0,2).join('.');
   assert.ok(html.includes('<span class="version-label" aria-hidden="true">'+ release +'</span>'));
   assert.ok(html.includes('Preparing offline play… · '+release));
@@ -80,5 +83,8 @@ test('manifest paths and service worker cache support repository subpaths and of
   for (const path of ['./styles.css', './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png', './assets/victory.mp3']) {
     assert.ok((await offlineFetch(path, 'cors')).length > 0);
   }
+  // Every emitted app module must be available from the offline app shell.
+  const modules = (await readdir(root)).filter(name => name.endsWith('.js') && name !== 'sw.js');
+  for (const name of modules) assert.ok((await offlineFetch('./' + name, 'cors')).length > 0, name);
   assert.equal(networkCalls, 0);
 });

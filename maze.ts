@@ -1,3 +1,37 @@
+// Domain contracts are independent of DOM and storage.
+export type RandomSource = () => number;
+export interface Point { readonly x: number; readonly y: number }
+export interface Maze {
+  readonly cols: number;
+  readonly rows: number;
+  readonly walls: Uint8Array;
+  readonly start: number;
+  readonly goal: number;
+}
+export interface Game {
+  readonly maze: Maze;
+  player: number;
+  position: Point;
+  trail: number[];
+  won: boolean;
+  onEnterCell?: (cell: number) => void;
+}
+export interface GameSnapshot {
+  readonly maze: Omit<Maze, 'walls'> & { walls: number[] };
+  readonly player: number;
+  readonly position: Point;
+  readonly trail: number[];
+  readonly won: boolean;
+}
+interface Waypoint { axis: keyof Point; cell: number }
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+function isIntegerBetween(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
 export const DIRECTIONS = [
   { dx: 0, dy: -1, wall: 1, opposite: 4 },
   { dx: 1, dy: 0, wall: 2, opposite: 8 },
@@ -5,9 +39,10 @@ export const DIRECTIONS = [
   { dx: -1, dy: 0, wall: 8, opposite: 2 },
 ];
 
-export const DIFFICULTIES = ['easy', 'medium', 'hard'];
+export const DIFFICULTIES = ['easy', 'medium', 'hard'] as const;
+export type Difficulty = typeof DIFFICULTIES[number];
 
-export function neighbors(maze, index) {
+export function neighbors(maze: Maze, index: number) {
   const { cols, rows, walls } = maze;
   const x = index % cols, y = Math.floor(index / cols);
   return DIRECTIONS.flatMap(({ dx, dy, wall }) => {
@@ -17,8 +52,8 @@ export function neighbors(maze, index) {
   });
 }
 
-export function distances(maze, start = maze.start) {
-  const result = Array(maze.cols * maze.rows).fill(-1);
+export function distances(maze: Maze, start = maze.start) {
+  const result = Array<number>(maze.cols * maze.rows).fill(-1);
   result[start] = 0;
   const queue = [start];
   for (let i = 0; i < queue.length; i++) {
@@ -32,7 +67,7 @@ export function distances(maze, start = maze.start) {
   return result;
 }
 
-export const LEVELS = [
+export const LEVELS: readonly { size: number; difficulty: Difficulty }[] = [
   { size: 5, difficulty: 'easy' },
   { size: 7, difficulty: 'medium' },
   { size: 9, difficulty: 'medium' },
@@ -42,7 +77,7 @@ export const LEVELS = [
 export const PLAYER_RADIUS = .27;
 const COLLISION_RADIUS = .34;
 
-function buildTree(cols, rows, newestBias, random) {
+function buildTree(cols: number, rows: number, newestBias: number, random: RandomSource): Maze {
   const count = cols * rows, walls = new Uint8Array(count).fill(15);
   const seen = new Uint8Array(count), active = [0];
   seen[0] = 1;
@@ -66,10 +101,10 @@ function buildTree(cols, rows, newestBias, random) {
 // A tree has exactly one path between any two cells. Root it at the explorer:
 // every off-path child is a wrong turn, and its subtree depth measures how
 // far a player could travel down that wrong turn before reaching a dead end.
-function routeProfiler(maze) {
+function routeProfiler(maze: Maze) {
   const count = maze.cols * maze.rows;
   const parent = new Int32Array(count).fill(-1), depth = new Uint16Array(count);
-  const children = Array.from({ length: count }, () => []);
+  const children = Array.from({ length: count }, (): number[] => []);
   const queue = [maze.start];
   parent[maze.start] = maze.start;
   for (let i = 0; i < queue.length; i++) {
@@ -85,7 +120,7 @@ function routeProfiler(maze) {
     const current = queue[i];
     for (const child of children[current]) depth[current] = Math.max(depth[current], 1 + depth[child]);
   }
-  return goal => {
+  return (goal: number) => {
     const path = [goal];
     for (let node = goal; node !== maze.start;) {
       node = parent[node];
@@ -106,11 +141,11 @@ function routeProfiler(maze) {
   };
 }
 
-export function routeMetrics(maze) {
+export function routeMetrics(maze: Maze) {
   return routeProfiler(maze)(maze.goal);
 }
 
-export function generateMaze(cols, rows, difficulty = 'easy', random = Math.random) {
+export function generateMaze(cols: number, rows: number, difficulty: Difficulty = 'easy', random: RandomSource = Math.random): Maze {
   if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 2 || rows < 2 || cols > 40 || rows > 40) {
     throw new RangeError('Maze dimensions must be between 2 and 40.');
   }
@@ -119,7 +154,7 @@ export function generateMaze(cols, rows, difficulty = 'easy', random = Math.rand
   // merely changing the generation algorithm's bias. A high Hard score
   // requires a long winding route with meaningful wrong turns.
   const trials = { easy: 3, medium: 6, hard: 32 }[difficulty];
-  let bestMaze = null, bestScore = -Infinity;
+  let bestMaze: Maze | null = null, bestScore = -Infinity;
   for (let trial = 0; trial < trials; trial++) {
     const bias = difficulty === 'easy' ? .12 + random() * .20
       : difficulty === 'medium' ? .55 + random() * .25
@@ -144,18 +179,19 @@ export function generateMaze(cols, rows, difficulty = 'easy', random = Math.rand
       }
     }
   }
+  if (!bestMaze) throw new Error('Could not generate maze');
   return bestMaze;
 }
 
-function center(maze, index) {
+function center(maze: Maze, index: number): Point {
   return { x: index % maze.cols + .5, y: Math.floor(index / maze.cols) + .5 };
 }
 
-export function createGame(maze) {
+export function createGame(maze: Maze): Game {
   return { maze, player: maze.start, position: center(maze, maze.start), trail: [maze.start], won: false };
 }
 
-function enterCell(game, next) {
+function enterCell(game: Game, next: number) {
   if (next === game.player) return true;
   if (!neighbors(game.maze, game.player).includes(next)) return false;
   game.player = next;
@@ -165,14 +201,14 @@ function enterCell(game, next) {
   return true;
 }
 
-export function moveTo(game, next) {
+export function moveTo(game: Game, next: number) {
   if (game.won || next === game.player || !enterCell(game, next)) return false;
   game.position = center(game.maze, next);
   game.won = next === game.maze.goal;
   return true;
 }
 
-export function moveBy(game, dx, dy) {
+export function moveBy(game: Game, dx: number, dy: number) {
   if (Math.abs(dx) + Math.abs(dy) !== 1) return false;
   const { cols, rows } = game.maze;
   const x = game.player % cols + dx, y = Math.floor(game.player / cols) + dy;
@@ -180,7 +216,7 @@ export function moveBy(game, dx, dy) {
   return moveTo(game, y * cols + x);
 }
 
-export function cellAt(maze, point) {
+export function cellAt(maze: Maze, point: Point) {
   const x = Math.floor(point.x), y = Math.floor(point.y);
   return x >= 0 && x < maze.cols && y >= 0 && y < maze.rows ? y * maze.cols + x : -1;
 }
@@ -190,7 +226,7 @@ export function cellAt(maze, point) {
 // target so it remains forgiving even when maze cells get very small.
 export const MIN_TOUCH_GRAB_RADIUS_PX = 36;
 
-export function canGrabExplorer(game, point, cellPixels, pointerType = 'touch') {
+export function canGrabExplorer(game: Game, point: Point, cellPixels: number, pointerType = 'touch') {
   if (game.won || !Number.isFinite(point.x) || !Number.isFinite(point.y) || !(cellPixels > 0)) return false;
   const isTouch = pointerType !== 'mouse';
   const radius = isTouch ? Math.max(.9, MIN_TOUCH_GRAB_RADIUS_PX / cellPixels) : .75;
@@ -199,14 +235,14 @@ export function canGrabExplorer(game, point, cellPixels, pointerType = 'touch') 
 }
 
 
-const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 // Circle-versus-segment collision: the explorer fits in a corridor but its
 // body (including the visible wall thickness) cannot overlap a wall.
-export function canOccupy(maze, point) {
+export function canOccupy(maze: Maze, point: Point) {
   const { x, y } = point, r = COLLISION_RADIUS, { cols, rows, walls } = maze;
   if (!Number.isFinite(x) || !Number.isFinite(y) || x < r || y < r || x > cols - r || y > rows - r) return false;
-  const hit = (ax, ay, bx, by) => {
+  const hit = (ax: number, ay: number, bx: number, by: number) => {
     const dx = x - clamp(x, ax, bx), dy = y - clamp(y, ay, by);
     return dx * dx + dy * dy < r * r - 1e-10;
   };
@@ -222,7 +258,7 @@ export function canOccupy(maze, point) {
   return true;
 }
 
-function updatePosition(game, point) {
+function updatePosition(game: Game, point: Point) {
   const cell = cellAt(game.maze, point);
   if (cell < 0 || !enterCell(game, cell)) return false;
   game.position = point;
@@ -236,7 +272,7 @@ function updatePosition(game, point) {
 // Sweep in small increments, trying each axis independently. If the x-axis
 // is blocked, y can still slide along the wall (and vice versa). The target
 // is absolute finger position, so movement resumes without re-grabbing.
-function sweepToward(game, target) {
+function sweepToward(game: Game, target: Point) {
   if (game.won || !Number.isFinite(target.x) || !Number.isFinite(target.y)) return false;
   const { cols, rows } = game.maze;
   const x = clamp(target.x, COLLISION_RADIUS, cols - COLLISION_RADIUS);
@@ -247,7 +283,7 @@ function sweepToward(game, target) {
   const stepX = dx / steps, stepY = dy / steps;
   let moved = false;
 
-  function advance(axis, delta) {
+  function advance(axis: keyof Point, delta: number) {
     if (Math.abs(delta) < 1e-8 || game.won) return false;
     const origin = game.position;
     const candidate = { ...origin, [axis]: origin[axis] + delta };
@@ -284,12 +320,12 @@ function sweepToward(game, target) {
 // Find only a directly indicated, monotonic corridor: straight or a nearby
 // single right-angle turn. This is deliberately not a maze-solving search.
 // A closed edge or a route requiring a detour makes the assist inapplicable.
-function localCorridor(maze, from, to) {
+function localCorridor(maze: Maze, from: number, to: number): Waypoint[] | null {
   const { cols } = maze;
   const sx = from % cols, sy = Math.floor(from / cols);
   const tx = to % cols, ty = Math.floor(to / cols);
   const dx = tx - sx, dy = ty - sy;
-  const orders = dx && dy ? [['x', 'y'], ['y', 'x']] : [[dx ? 'x' : 'y']];
+  const orders: (keyof Point)[][] = dx && dy ? [['x', 'y'], ['y', 'x']] : [[dx ? 'x' : 'y']];
   for (const order of orders) {
     const first = Math.abs(order[0] === 'x' ? dx : dy);
     // Only round a corner within two cells of the explorer. Once around it,
@@ -319,7 +355,7 @@ function localCorridor(maze, from, to) {
 // continuation, guide it along the corridor's centerline, then resume exact
 // finger tracking. Each correction goes through the same collision sweep;
 // the explorer is never teleported and the normal trail records every cell.
-export function moveToward(game, target) {
+export function moveToward(game: Game, target: Point) {
   if (game.won || !Number.isFinite(target.x) || !Number.isFinite(target.y)) return false;
   const { maze } = game;
   const desired = {
@@ -385,14 +421,14 @@ export function moveToward(game, target) {
 
 // A rectangular landscape board uses the same cell height as its portrait
 // difficulty, adding columns to fill the available space.
-export function dimensionsForLevel(level, landscape, aspect = 1) {
+export function dimensionsForLevel(level: number, landscape: boolean, aspect = 1) {
   const { size, difficulty } = LEVELS[level - 1];
   const ratio = Number.isFinite(aspect) ? Math.max(1.25, Math.min(2.7, aspect)) : 1.7;
   const cols = landscape ? Math.min(40, Math.max(size + 1, Math.round(size * ratio))) : size;
   return { cols, rows: size, difficulty };
 }
 
-export function snapshotGame(game) {
+export function snapshotGame(game: Game): GameSnapshot {
   return {
     maze: { ...game.maze, walls: Array.from(game.maze.walls) },
     player: game.player,
@@ -404,17 +440,20 @@ export function snapshotGame(game) {
 
 // Treat browser storage as untrusted input. Restore only coherent mazes and
 // positions; invalid/missing saves are regenerated without affecting others.
-export function restoreGame(snapshot) {
+export function restoreGame(snapshot: unknown): Game | null {
   try {
+    if (!isRecord(snapshot)) return null;
     const { maze: data, player, position, trail, won } = snapshot;
+    if (!isRecord(data) || !isRecord(position)) return null;
     const { cols, rows, start, goal, walls } = data;
-    if (![cols, rows].every(n => Number.isInteger(n) && n >= 2 && n <= 40)) return null;
+    if (!isIntegerBetween(cols, 2, 40) || !isIntegerBetween(rows, 2, 40)) return null;
     const count = cols * rows;
-    const validCell = n => Number.isInteger(n) && n >= 0 && n < count;
+    const validCell = (n: unknown): n is number => isIntegerBetween(n, 0, count - 1);
     if (!validCell(start) || !validCell(goal) || start === goal || !validCell(player)) return null;
-    if (!Array.isArray(walls) || walls.length !== count || !walls.every(w => Number.isInteger(w) && w >= 0 && w <= 15)) return null;
+    if (!Array.isArray(walls) || walls.length !== count || !walls.every((w: unknown) => isIntegerBetween(w, 0, 15))) return null;
     if (!Array.isArray(trail) || !trail.length || trail.length > count || trail[0] !== start || trail.at(-1) !== player || !trail.every(validCell) || new Set(trail).size !== trail.length) return null;
-    if (typeof won !== 'boolean' || !position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return null;
+    if (typeof won !== 'boolean' || typeof position.x !== 'number' || typeof position.y !== 'number' || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return null;
+    const point = { x: position.x, y: position.y };
     const maze = { cols, rows, start, goal, walls: Uint8Array.from(walls) };
     let passages = 0;
     for (let i = 0; i < count; i++) {
@@ -432,10 +471,10 @@ export function restoreGame(snapshot) {
     }
     if (passages !== 2 * (count - 1) || distances(maze).some(d => d < 0)) return null;
     for (let i = 1; i < trail.length; i++) if (!neighbors(maze, trail[i - 1]).includes(trail[i])) return null;
-    if (cellAt(maze, position) !== player || !canOccupy(maze, position)) return null;
+    if (cellAt(maze, point) !== player || !canOccupy(maze, point)) return null;
     const target = center(maze, goal);
     if (won !== (player === goal && Math.hypot(position.x - target.x, position.y - target.y) <= .38)) return null;
-    return { maze, player, position: { ...position }, trail: [...trail], won };
+    return { maze, player, position: point, trail: [...trail], won };
   } catch {
     return null;
   }

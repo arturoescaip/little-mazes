@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ExplorerMotion } from '../explorer.js';
-import { SoundEffects } from '../sounds.js';
+import { ExplorerMotion } from '../dist/explorer.js';
+import { SoundEffects } from '../dist/sounds.js';
 
 test('explorer expressions are short, bounded and optional', () => {
   const m = new ExplorerMotion();
