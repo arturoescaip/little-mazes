@@ -66,6 +66,10 @@ test('manifest paths and service worker cache support repository subpaths and of
   assert.match(String(await offlineFetch('./explorer.js', 'cors')), /ExplorerMotion/);
   assert.match(String(await offlineFetch('./sounds.js', 'cors')), /SoundEffects/);
   assert.match(String(await offlineFetch('./rewards.js', 'cors')), /placeGems/);
+  assert.match(String(await offlineFetch('./layout.js', 'cors')), /fitBoardWidth/);
+  assert.match(html, /id="reset-collection"/);
+  assert.match(html, /id="reset-progress"/);
+  assert.match(html, /id="reset-confirmation"[^>]*hidden/);
   assert.match(html, /id="gem-progress"/);
   assert.match(html, /id="characters-dialog"/);
   const styles = String(await offlineFetch('./styles.css', 'cors'));

@@ -399,3 +399,95 @@ canvas.is-dragging { outline: 3px solid #53a779; outline-offset: 3px; border-rad
   .unlock-character { font-size: 2.5rem; padding: 3px; }
   .win-actions button { min-height: 44px; }
 }
+
+/* Adult settings: scroll only the dialog on shorter screens. */
+.settings-heading { position: sticky; top: 0; z-index: 1; background: #fffdf7; }
+#settings-dialog {
+  max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - max(10px, env(safe-area-inset-bottom)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.settings-options, .preferences-group, .progress-settings { display: grid; gap: 10px; min-width: 0; }
+.progress-settings { border-top: 1px solid #e2ddce; padding-top: 12px; gap: 8px; }
+.progress-settings h3, .reset-confirmation h3 { margin: 0; font-size: 1.05rem; }
+.reset-option {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 64px; padding: 10px 12px; text-align: left; background: #fffdf7;
+  border: 1px solid #e2ddce; border-radius: 12px; color: var(--ink);
+}
+.reset-option span { display: grid; gap: 4px; }
+.reset-option strong { font-size: .95rem; line-height: 1.2; }
+.reset-option small { color: #596f67; font-weight: 500; font-size: .78rem; line-height: 1.35; }
+.reset-option svg { flex-shrink: 0; width: 23px; height: 23px; color: #a44836; }
+.reset-danger strong, .reset-warning { color: #a44836; }
+.reset-confirmation { display: grid; gap: 12px; }
+.reset-confirmation h3 { font-size: 1.2rem; }
+.reset-confirmation p { margin: 0; line-height: 1.45; font-size: .93rem; }
+.reset-warning { font-weight: 750; }
+.reset-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.danger-button { background: #a44836; color: #fff; box-shadow: 0 3px 0 #733321; }
+.reset-status { margin: 0; padding: 8px 10px; border-radius: 9px; background: #e6f1df; color: #286b59; font-size: .82rem; line-height: 1.35; }
+@media (orientation: landscape) and (max-height: 500px) {
+  #settings-dialog { width: min(92vw, 560px); }
+  .settings-card { padding: 12px; gap: 10px; }
+  .preferences-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .setting-switch { min-height: 52px; padding: 8px 10px; gap: 6px; }
+  .setting-switch > svg { width: 24px; height: 24px; }
+  .progress-settings { padding-top: 8px; }
+  .reset-option { min-height: 52px; padding: 7px 10px; }
+}
+
+/* Roomier screens only. Keep the existing compact phone layout untouched.
+   Square portrait cells get the full available width; spend spare vertical
+   space on larger controls, not a stretched or distorted maze. */
+@media (orientation: portrait) and (min-width: 651px) and (min-height: 800px) {
+  .top { gap: 16px; padding: 0 6px; }
+  .top .brand { gap: 10px; }
+  .top .brand img { width: 56px; height: 56px; }
+  .top .gem-progress { min-height: 48px; padding: 8px 10px; }
+  .top .gem-icon { width: 25px; height: 28px; }
+  .top .character-button { width: 64px; min-height: 60px; }
+  #character-icon { font-size: 2rem; }
+  .top .settings-button { width: 56px; min-height: 60px; }
+  .top .score { min-height: 48px; }
+  .toolbar .icon-button { width: 62px; min-height: 62px; }
+  .difficulty, .actions { gap: 9px; }
+  .level-indicator { width: 62px; height: 62px; }
+  .toolbar > .hint-button { width: min(86%, 420px); min-height: 74px; }
+  .toolbar > .hint-button svg { width: 39px; height: 39px; }
+  .board-wrap { padding: 6px; }
+  .win-card { width: min(88%, 340px); padding: 24px; }
+  .win-actions button { min-height: 64px; }
+  #settings-dialog { width: min(90vw, 440px); }
+  #characters-dialog { width: min(90vw, 520px); }
+}
+
+/* A wide AND tall viewport is a tablet-like play surface. Put collection,
+   controls and score in a single balanced row so the landscape board gets
+   back the entire second-row height. Smaller/shorter phones keep v0.15. */
+@media (orientation: landscape) and (min-width: 1024px) and (min-height: 600px) {
+  .app {
+    grid-template-columns: minmax(232px, 1fr) minmax(0, 3fr) minmax(232px, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 12px; row-gap: 8px;
+  }
+  .top .rewards { grid-column: 1; grid-row: 1; justify-self: start; gap: 7px; }
+  .top .score { grid-column: 3; grid-row: 1; justify-self: start; }
+  .top .settings-button { grid-column: 3; grid-row: 1; justify-self: end; }
+  .toolbar {
+    grid-template-columns: minmax(min-content, 1fr) clamp(112px, 12vw, 156px) minmax(min-content, 1fr);
+    gap: 16px;
+  }
+  .toolbar .icon-button { width: 54px; min-height: 54px; }
+  .toolbar > .hint-button { width: 100%; min-height: 54px; }
+  .level-indicator { width: 54px; height: 54px; }
+  .difficulty, .actions { gap: 7px; }
+  .rewards .character-button, .top .settings-button { min-height: 54px; }
+  .gem-progress { min-height: 44px; }
+  .board-area { grid-row: 2; }
+  .win-card { width: min(88%, 340px); padding: 20px; }
+  .win-actions button { min-height: 60px; }
+  #settings-dialog { width: min(90vw, 440px); }
+  #characters-dialog { width: min(90vw, 620px); }
+}

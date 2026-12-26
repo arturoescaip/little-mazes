@@ -3,6 +3,7 @@ import { playConfetti } from './celebration.js';
 import { HintCoach } from './hints.js';
 import { ExplorerMotion } from './explorer.js';
 import { SoundEffects } from './sounds.js';
+import { fitBoardWidth } from './layout.js';
 import { GEM_COLORS, CHARACTERS, characterFor, placeGems, restoreGems, collectGem, restoreCollection, nextGoal, awardGem } from './rewards.js';
 
 const $ = id => document.getElementById(id);
@@ -56,7 +57,8 @@ const prefs = loadPreferences();
 const sounds = new SoundEffects({ enabled: prefs.sound });
 const animationsEnabled = () => prefs.animations && !reducedMotion.matches;
 function savePreferences() {
-  try { localStorage.setItem(preferencesKey, JSON.stringify(prefs)); } catch { /* Play still works. */ }
+  try { localStorage.setItem(preferencesKey, JSON.stringify(prefs)); return true; }
+  catch { return false; /* Play still works. */ }
 }
 
 $('score').textContent = prefs.score;
@@ -87,7 +89,8 @@ function saveGames() {
       ...Object.fromEntries([...games].map(([key, game]) => [key, { ...snapshotGame(game), gems: game.gems }])),
       _collection: collection,
     }));
-  } catch { /* The session still retains progress if storage is unavailable. */ }
+    return true;
+  } catch { return false; /* The session still retains progress if storage is unavailable. */ }
 }
 
 let game, pointer = null, finger = null, grabOffset = null;
@@ -198,8 +201,7 @@ function fitBoard() {
     const computed = window.getComputedStyle(boardWrap);
     const px = parseFloat(computed.paddingLeft) + parseFloat(computed.paddingRight);
     const py = parseFloat(computed.paddingTop) + parseFloat(computed.paddingBottom);
-    const innerWidth = Math.min(boardArea.clientWidth - px, (boardArea.clientHeight - py) * ratio);
-    width = Math.max(1, Math.floor(innerWidth + px)) + 'px';
+    width = fitBoardWidth(boardArea.clientWidth, boardArea.clientHeight, px, py, ratio) + 'px';
   }
   if (boardWrap.style.width !== width) boardWrap.style.width = width;
 }
@@ -250,7 +252,7 @@ function openMaze(mode = 'resume') {
   syncLevel();
   fitBoard();
   draw();
-  saveGames();
+  return saveGames();
 }
 
 function center(index) {
@@ -582,12 +584,70 @@ function syncSettings() {
   drawExplorer();
 }
 
+let resetIntent = null;
+
+function showResetOptions({ focus = false } = {}) {
+  const previous = resetIntent;
+  resetIntent = null;
+  $('reset-confirmation').hidden = true;
+  $('settings-options').hidden = false;
+  settings.setAttribute('aria-labelledby', 'settings-title');
+  if (focus && previous) $(previous === 'collection' ? 'reset-collection' : 'reset-progress').focus();
+}
+
+function requestReset(kind) {
+  if (!settings.open || pointer !== null || resetIntent) return;
+  resetIntent = kind;
+  $('reset-status').hidden = true;
+  $('settings-options').hidden = true;
+  $('reset-confirmation').hidden = false;
+  $('reset-title').textContent = kind === 'collection' ? 'Reset collection?' : 'Reset all game progress?';
+  $('reset-description').textContent = kind === 'collection'
+    ? 'Remove all collected gems, unlocked explorers and pending rewards. Restore the original explorer. Unfinished mazes get fresh gems, but your maze positions, completed-maze count and difficulty stay the same.'
+    : 'Remove all gems, unlocked explorers, saved mazes and completed-maze count. Return to the easiest level with the original explorer. Sound and animation preferences stay the same.';
+  settings.setAttribute('aria-labelledby', 'reset-title');
+  $('reset-cancel').focus({ preventScroll: true });
+  settings.scrollTop = 0;
+}
+
+function confirmReset() {
+  if (!settings.open || pointer !== null || !resetIntent) return;
+  const kind = resetIntent;
+  collection = restoreCollection();
+  let prefsSaved = true;
+  if (kind === 'all') {
+    prefs.score = 0;
+    prefs.level = 1;
+    games.clear();
+    $('score').textContent = prefs.score;
+    prefsSaved = savePreferences();
+  } else {
+    // Keep exact mazes and movement progress, but give the new collection
+    // fresh gems in unvisited cells; solved mazes stay completed.
+    for (const saved of games.values()) {
+      saved.gems = saved.won ? [] : placeGems(saved.maze, Math.random, saved.trail);
+    }
+  }
+  // Rebind the game, reset transient animation/hint state, and persist the
+  // new collection and all maze snapshots together (never clear other storage).
+  const gamesSaved = openMaze(kind === 'all' ? 'new' : 'resume');
+  showResetOptions({ focus: true });
+  $('reset-status').textContent = prefsSaved && gamesSaved
+    ? (kind === 'all' ? 'All game progress reset.' : 'Collection reset.')
+    : 'Reset for this session, but device storage could not be updated. Progress may return after reopening.';
+  $('reset-status').hidden = false;
+  settings.scrollTop = settings.scrollHeight;
+}
+
 function openSettings() {
   if (pointer !== null || modalOpen()) return;
   sounds.stop();
   stopCelebration(); stopExplorerMotion(); motion.reset();
   resetHintTracking(); updateHintButton();
+  showResetOptions();
+  $('reset-status').hidden = true;
   settings.showModal();
+  settings.scrollTop = 0;
   settingsButton.setAttribute('aria-expanded', 'true');
   drawExplorer();
 }
@@ -596,16 +656,25 @@ settingsButton.addEventListener('click', openSettings);
 $('settings-close').addEventListener('click', closeSettings);
 settings.addEventListener('click', event => { if (event.target === settings) closeSettings(); });
 settings.addEventListener('close', () => {
+  showResetOptions();
   settingsButton.setAttribute('aria-expanded', 'false');
   settingsButton.focus({ preventScroll: true });
   drawExplorer();
 });
+$('reset-collection').addEventListener('click', () => requestReset('collection'));
+$('reset-progress').addEventListener('click', () => requestReset('all'));
+$('reset-cancel').addEventListener('click', () => showResetOptions({ focus: true }));
+$('reset-confirm').addEventListener('click', confirmReset);
+// Escape cancels a pending destructive action before dismissing settings.
+settings.addEventListener('cancel', event => {
+  if (resetIntent) { event.preventDefault(); showResetOptions({ focus: true }); }
+});
 $('sound-toggle').addEventListener('click', () => {
-  if (!settings.open) return;
+  if (!settings.open || resetIntent) return;
   prefs.sound = !prefs.sound; savePreferences(); syncSettings();
 });
 $('animations-toggle').addEventListener('click', () => {
-  if (!settings.open) return;
+  if (!settings.open || resetIntent) return;
   prefs.animations = !prefs.animations; savePreferences(); syncSettings();
 });
 
@@ -891,7 +960,7 @@ syncSettings();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.15';
+  connection.textContent = 'Ready for offline play · v0.16';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {

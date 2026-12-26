@@ -32,13 +32,13 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     replaceChildren(...children) { this.children = children.flatMap(child => child.isFragment ? child.children : [child]); }
     closest(selector) { return selector === 'button' && this.isButton ? this : null; }
   }
-  const ids = ['maze','score','win','next','restart','new-maze','connection','board-area','board-wrap','level-down','level-up','level-bars','level-number','level-indicator','confetti','score-badge','hint-button','explorer-layer','settings-button','settings-dialog','settings-close','sound-toggle','animations-toggle','gem-progress','character-button','character-icon','characters-dialog','characters-close','character-grid','character-count','victory-character','win-art','win-title','unlock-art','unlock-character','reveal-use','reveal-icon','keep-icon'];
+  const ids = ['maze','score','win','next','restart','new-maze','connection','board-area','board-wrap','level-down','level-up','level-bars','level-number','level-indicator','confetti','score-badge','hint-button','explorer-layer','settings-button','settings-dialog','settings-close','sound-toggle','animations-toggle','gem-progress','character-button','character-icon','characters-dialog','characters-close','character-grid','character-count','victory-character','win-art','win-title','unlock-art','unlock-character','reveal-use','reveal-icon','keep-icon','settings-options','reset-collection','reset-progress','reset-status','reset-confirmation','reset-title','reset-description','reset-cancel','reset-confirm'];
   const elements = Object.fromEntries(ids.map(id=>[id,new Element()]));
   const canvas = elements.maze, area = elements['board-area'], wrap = elements['board-wrap'];
   const app = new Element(), doc = new Element(), win = new Element(), root = new Element();
   const explorerCtx = new Proxy({clearRect(){arcs=[];},arc(x,y,r){arcs.push({x,y,r});}}, {get(target,key){return target[key] ?? (()=>{});}});
   Object.assign(elements['explorer-layer'],{width:1,height:1,getContext:()=>explorerCtx});
-  for (const id of ['level-down','level-up','restart','new-maze','next','hint-button','settings-button','settings-close','sound-toggle','animations-toggle','character-button','characters-close','reveal-use']) elements[id].isButton = true;
+  for (const id of ['level-down','level-up','restart','new-maze','next','hint-button','settings-button','settings-close','sound-toggle','animations-toggle','character-button','characters-close','reveal-use','reset-collection','reset-progress','reset-cancel','reset-confirm']) elements[id].isButton = true;
   app.classList.toggle = (name,value) => { app.dragging=value; };
   const selection = {isCollapsed:false,rangeCount:1,removeAllRanges(){this.isCollapsed=true;this.rangeCount=0;}};
   const dispatch = (type, event={}, target=canvas) => {
@@ -518,6 +518,98 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     elements['character-grid'].children[1].fire('click');
     assert.equal(rewardState().selected,'fox','an unlocked explorer can be selected directly');
     assert.equal(elements['characters-dialog'].open,false);
+
+    // Reset confirmations must be explicit, reversible until confirmed,
+    // and preserve exactly what their descriptions promise.
+    const beforeReset=JSON.parse(storage.get(saveKey));
+    const pendingId=['cat','dinosaur','robot','panda'].find(id=>!beforeReset._collection.unlocked.includes(id));
+    beforeReset._collection.unlocked.push(pendingId);
+    beforeReset._collection.pending=[pendingId];
+    beforeReset._collection.pendingGems={[pendingId]:['pink','gold','ruby','emerald','orange']};
+    beforeReset._collection.progress=['pink','amethyst'];
+    beforeReset._collection.total=12;
+    storage.set(saveKey,JSON.stringify(beforeReset));
+    await import('../app.js?reset-test');
+    const gear2=elements['settings-button'], settings2=elements['settings-dialog'];
+    const collectionReset=elements['reset-collection'], allReset=elements['reset-progress'];
+    const confirm=elements['reset-confirm'], cancel=elements['reset-cancel'];
+    const currentGames=JSON.parse(storage.get(saveKey)), beforePrefs=JSON.parse(storage.get('little-mazes.preferences.v1'));
+    confirm.fire('click');
+    assert.deepEqual(JSON.parse(storage.get(saveKey)),currentGames,'confirm does nothing outside settings');
+    gear2.fire('click');
+    collectionReset.fire('click');
+    assert.equal(elements['reset-confirmation'].hidden,false);
+    assert.equal(elements['settings-options'].hidden,true);
+    assert.deepEqual(JSON.parse(storage.get(saveKey)),currentGames,'opening confirmation never erases progress');
+    cancel.fire('click');
+    assert.equal(elements['reset-confirmation'].hidden,true);
+    confirm.fire('click');
+    assert.deepEqual(JSON.parse(storage.get(saveKey)),currentGames,'cancel disarms confirmation');
+    allReset.fire('click');
+    let escapeCancelled=false;
+    settings2.fire('cancel',{preventDefault(){escapeCancelled=true;}});
+    assert.equal(escapeCancelled,true);
+    assert.equal(settings2.open,true);
+    confirm.fire('click');
+    assert.deepEqual(JSON.parse(storage.get(saveKey)),currentGames,'Escape cancels the pending reset');
+    allReset.fire('click');
+    elements['settings-close'].fire('click');
+    gear2.fire('click');
+    confirm.fire('click');
+    assert.deepEqual(JSON.parse(storage.get(saveKey)),currentGames,'closing settings disarms the reset');
+
+    // A separate deliberate touch on the confirmation button is required.
+    const tap=(target,id)=>{
+      dispatch('pointerdown',{pointerId:id,pointerType:'touch'},target);
+      dispatch('pointerup',{pointerId:id,pointerType:'touch'},target);
+      dispatch('click',{detail:1,pointerId:id,pointerType:'touch'},target);
+    };
+    tap(collectionReset,80);
+    assert.equal(elements['reset-confirmation'].hidden,false);
+    tap(confirm,81);
+    assert.deepEqual(rewardState(),{unlocked:['explorer','fox','dog'],pending:[],selected:'explorer',pendingGems:{},total:0,progress:[]});
+    const afterCollection=JSON.parse(storage.get(saveKey));
+    for(const [key, snapshot] of Object.entries(currentGames)){
+      if(key==='_collection') continue;
+      const {gems:oldGems,...oldMaze}=snapshot;
+      const {gems:newGems,...newMaze}=afterCollection[key];
+      assert.deepEqual(newMaze,oldMaze,'collection reset preserves every saved maze and trail');
+      assert.ok(newGems.every(g=>!oldMaze.trail.includes(g.cell) && g.cell!==oldMaze.maze.goal));
+      if(snapshot.won) assert.deepEqual(newGems,[]);
+    }
+    assert.deepEqual(JSON.parse(storage.get('little-mazes.preferences.v1')),beforePrefs);
+    assert.equal(elements.score.textContent,beforePrefs.score);
+    assert.equal(elements['level-number'].textContent,beforePrefs.level);
+    assert.equal(elements['reset-status'].textContent,'Collection reset.');
+    assert.equal(elements['gem-progress'].children.length,4,'three-gem first reward is restored');
+    elements['settings-close'].fire('click');
+    await import('../app.js?collection-reset-reload');
+    assert.equal(rewardState().total,0,'collection reset survives a new app session');
+    assert.deepEqual(rewardState().unlocked,['explorer','fox','dog']);
+
+    // Reset all clears both orientations and all difficulty levels, but
+    // retains the independently configured preferences and offline assets.
+    gear2.fire('click');
+    elements['sound-toggle'].fire('click');
+    elements['animations-toggle'].fire('click');
+    const configured=JSON.parse(storage.get('little-mazes.preferences.v1'));
+    allReset.fire('click');
+    confirm.fire('click');
+    assert.deepEqual(Object.keys(JSON.parse(storage.get(saveKey))).sort(),['_collection','landscape:1']);
+    assert.equal(saved('landscape:1').won,false);
+    assert.equal(saved('landscape:1').player,saved('landscape:1').maze.start);
+    assert.deepEqual(JSON.parse(storage.get('little-mazes.preferences.v1')),{...configured,score:0,level:1});
+    assert.equal(elements.score.textContent,0);
+    assert.equal(elements['level-number'].textContent,1);
+    assert.equal(elements['reset-status'].textContent,'All game progress reset.');
+    elements['settings-close'].fire('click');
+    await import('../app.js?full-reset-reload');
+    assert.equal(elements.score.textContent,0);
+    assert.equal(rewardState().total,0);
+    media.matches=false;area.clientWidth=724;area.clientHeight=850;media.change();
+    assert.equal(saved('portrait:1').maze.cols,5);
+    assert.equal(saved('portrait:1').position.x,.5);
+    assert.equal(wrap.style.width,'724px','tablet portrait uses its full available width');
 
   } finally {
     for(const [key,descriptor] of Object.entries(previous)) {

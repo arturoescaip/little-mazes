@@ -12,6 +12,14 @@ The small version label below the gear identifies the loaded release. The gear o
 
 Collect optional faceted gems by entering their cells. Each maze has randomized colors (including slightly more common pink) and placement; at least one appears on the solution route when possible, with optional gems in side branches. Small, medium and large levels have 1–2, 2–3 and 3–5 gems respectively. Every color is worth one gem, and the collection bar preserves the actual colors and order. The first three gems unlock a random new explorer; later unlocks take five gems each. Three explorers are available to start and nine more can be discovered, without duplicates. Tap the current explorer to choose an unlocked character. Unlocks are revealed when a maze is finished, and the child can keep the current explorer or play as the new one. Gems are optional, never lost by restarting or changing levels, and cannot be collected twice on the same maze. The collection and remaining gems are saved together on the device, along with existing maze progress. There are no purchases or timers. The gold star is still the finish and the solved-maze score is separate from gems. Gem pickup gives a short local chime and sparkle respecting the existing sound and motion preferences.
 
+### Resetting progress
+
+Open Settings → Progress. **Reset collection** removes accumulated gems, unlocked characters and pending rewards, restores the original explorer, and puts fresh gems in unfinished mazes without changing any maze layout, position, completion, score or difficulty. **Reset all game progress** returns to an entirely fresh level-1 game and clears both orientation saves. Either reset needs a separate confirmation; Cancel or closing settings leaves progress untouched. Sound and animation preferences and offline assets are retained. Settings use written explanations for adults.
+
+### Responsive layouts
+
+The compact phone layout is preserved. On roomy portrait screens, the square maze uses the full available width with larger controls. On wide, tall landscape screens, the collection and toolbar share a single row to maximize maze height. Layout rules depend on available screen dimensions, not device detection. Primary viewport checks are 430×932 (phone) and 744×1133 (tablet), their landscape equivalents, and shorter browser-window variants.
+
 ## Development
 
 There are no third-party dependencies. Use Node.js 20+ and Python 3.
@@ -20,6 +28,16 @@ There are no third-party dependencies. Use Node.js 20+ and Python 3.
 npm test
 npm start
 ```
+
+Optional browser-level viewport regression (requires a locally installed Playwright browser; not an app dependency):
+
+```sh
+npm install --no-save --package-lock=false playwright
+npx playwright install webkit
+npm run test:layout
+```
+
+The optional suite uses an isolated local server and fresh browser contexts, checks controls, overlays, both reset flows, and offline reload at eight representative viewport sizes. Set `BROWSER=chromium` for Chromium. Emulation is not a substitute for a physical iOS device check.
 
 Open http://localhost:8000. The service worker runs on localhost or HTTPS. For changes to cached assets, increment the cache version inside `sw.js`; reload the app after the new worker has downloaded its cache to load the updated version.
 
@@ -40,6 +58,7 @@ A first online launch is required. If iPadOS clears website data (such as due to
 
 - `maze.js`: generation, solvability helpers, movement and pointer collision logic.
 - `app.js`: rendering, player input, settings and local state.
+- `layout.js`: pure board-fit geometry shared across device sizes.
 - `rewards.js`: randomized gem placement, collection state and unique explorer unlocks.
 - `hints.js`: limited route hints and local, attempt-based suggestion logic.
 - `explorer.js`, `sounds.js`: short explorer poses and local sound effects.
