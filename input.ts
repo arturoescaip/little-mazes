@@ -33,7 +33,7 @@ export function bindInput({
   const ignoredContacts = new Set<number>();
   const buttonPresses = new Map<number, HTMLButtonElement>();
   const hintPresses = new Set<number>();
-  interface PendingClick { button: HTMLButtonElement; pointerId: number; until: number }
+  interface PendingClick { button: HTMLButtonElement; pointerId: number; pointerType: string; until: number }
   let pendingClick: PendingClick | null = null;
   let contactEpoch = 0;
   const capture = { capture: true, passive: false };
@@ -200,7 +200,7 @@ export function bindInput({
       return;
     }
     if (!cancelled && pointer === null && pressedButton && closestButton(event.target) === pressedButton) {
-      pendingClick = { button: pressedButton, pointerId: id, until: Date.now() + 700 };
+      pendingClick = { button: pressedButton, pointerId: id, pointerType: event.pointerType, until: Date.now() + 700 };
     }
   }
   document.addEventListener('pointerup', event => endContact(event, false), capture);
@@ -223,8 +223,14 @@ export function bindInput({
     const pointerId = 'pointerId' in event && typeof event.pointerId === 'number' ? event.pointerId : 0;
     const pointerType = 'pointerType' in event && typeof event.pointerType === 'string' ? event.pointerType : '';
     if (event.detail === 0 && !(pointerId > 0) && !pointerType) return;
+    // WebKit may deliver a trusted mouse compatibility click with a
+    // different pointer ID after a complete touch press. Only accept this
+    // when the same button was armed by that touch and no contacts remain.
+    // New, interrupted, or ignored contacts invalidate the pending press.
+    const touchCompatibility = pendingClick?.pointerType === 'touch' &&
+      pointerType === 'mouse' && event.isTrusted && contacts.size === 0;
     const valid = pendingClick?.button === button && Date.now() <= pendingClick.until &&
-      (!(pointerId > 0) || pointerId === pendingClick.pointerId);
+      (!(pointerId > 0) || pointerId === pendingClick.pointerId || touchCompatibility);
     pendingClick = null;
     if (!valid) block(event);
   }, capture);

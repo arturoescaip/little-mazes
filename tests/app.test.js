@@ -203,6 +203,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     // Lifting that extra finger *after* the owner cannot invoke a late click.
     assert.equal(dispatch('pointerup',{...finger(.5,.5,5,5),pointerId:2},elements['level-up']).stopped,true);
     assert.equal(dispatch('click',{detail:1,pointerId:2,pointerType:'touch'},elements['level-up']).stopped,true);
+    assert.equal(dispatch('click',{detail:1,pointerId:1,pointerType:'mouse',isTrusted:true},elements['level-up']).stopped,true,'late WebKit compatibility click cannot activate a secondary press');
     assert.equal(elements['level-number'].textContent,String(1));
     const progress=saved('portrait:1');
     assert.notDeepEqual(progress.position,initial.position);
@@ -236,7 +237,25 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     delete hint.getBoundingClientRect;
 
     // A normal toolbar touch still works when there is no active drag.
+    // WebKit emits a trusted mouse click after a completed touch, using a
+    // different pointer ID. An unrelated/untrusted mismatched click must
+    // still be rejected, and the accepted compatibility click is single-use.
     const up=elements['level-up'];
+    const touchGear=elements['settings-button'];
+    dispatch('pointerdown',{pointerId:31,pointerType:'touch'},touchGear);
+    dispatch('pointerup',{pointerId:31,pointerType:'touch'},touchGear);
+    assert.equal(dispatch('click',{detail:1,pointerId:1,pointerType:'mouse',isTrusted:false},touchGear).stopped,true);
+    assert.equal(elements['settings-dialog'].open,false);
+    dispatch('pointerdown',{pointerId:32,pointerType:'touch'},touchGear);
+    dispatch('pointerup',{pointerId:32,pointerType:'touch'},touchGear);
+    assert.equal(dispatch('click',{detail:1,pointerId:1,pointerType:'mouse',isTrusted:true},up).stopped,true,'not a click on the armed button');
+    dispatch('pointerdown',{pointerId:33,pointerType:'touch'},touchGear);
+    dispatch('pointerup',{pointerId:33,pointerType:'touch'},touchGear);
+    assert.equal(dispatch('click',{detail:1,pointerId:1,pointerType:'mouse',isTrusted:true},touchGear).stopped,false);
+    assert.equal(elements['settings-dialog'].open,true);
+    assert.equal(dispatch('click',{detail:1,pointerId:1,pointerType:'mouse',isTrusted:true},touchGear).stopped,true,'compatibility click can only be consumed once');
+    elements['settings-close'].fire('click');
+    assert.equal(elements['settings-dialog'].open,false);
     dispatch('pointerdown',{pointerId:3,pointerType:'touch'},up);
     dispatch('pointerup',{pointerId:3,pointerType:'touch'},up);
     assert.equal(dispatch('click',{detail:1,pointerId:3,pointerType:'touch'},up).stopped,false);

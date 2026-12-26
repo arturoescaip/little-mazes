@@ -15,7 +15,9 @@ const engine = process.env.BROWSER || 'webkit';
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
 const basePath = '/little-mazes/';
 const mime = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.mp3':'audio/mpeg','.webmanifest':'application/manifest+json'};
+let networkAvailable=true;
 const server = createServer(async (req,res) => {
+  if(!networkAvailable){res.writeHead(503,{'Cache-Control':'no-store'});res.end('network unavailable');return;}
   try {
     const pathname = new URL(req.url, 'http://localhost').pathname;
     if (!pathname.startsWith(basePath)) throw new Error('outside repository subpath');
@@ -23,7 +25,7 @@ const server = createServer(async (req,res) => {
     const file = resolve(root, relativePath);
     if (!file.startsWith(root.endsWith(sep) ? root : root + sep)) throw new Error('invalid path');
     const data = await readFile(file);
-    res.writeHead(200, {'Content-Type': mime[extname(file)] || 'application/octet-stream'});
+    res.writeHead(200, {'Content-Type': mime[extname(file)] || 'application/octet-stream','Cache-Control':'no-store'});
     res.end(data);
   } catch { res.writeHead(404); res.end(); }
 });
@@ -142,7 +144,10 @@ try {
       assert.deepEqual(after._collection.unlocked,['explorer','fox','dog']);
       assert.deepEqual(Object.keys(after).sort(),['_collection','_score',key].sort());
       await page.locator('#settings-close').tap();
-      await context.setOffline(true);
+      // Keep the service-worker navigation path active in WebKit; forbid
+      // all origin responses rather than relying on its offline emulation.
+      networkAvailable=false;
+      if(engine==='chromium')await context.setOffline(true);
       await page.reload();
       assert.equal((await save())._collection.total,0,name+' reset survives offline reload');
       assert.deepEqual(errors,[],name+' no script errors');
@@ -151,7 +156,7 @@ try {
       await mkdir('test-results/'+engine,{recursive:true});
       await page.screenshot({path:'test-results/'+engine+'/legacy-'+name.replaceAll(' ','-')+'.png'}).catch(()=>{});
       throw error;
-    } finally { await context.close(); }
+    } finally { networkAvailable=true; await context.close(); }
   }
 
   // Real resize/rotation regression at the hardest level, including an

@@ -37,9 +37,12 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png'
 // temporarily override resources to simulate a release or failed install.
 export async function harness() {
   const overrides=new Map(), requests=[];
+  let networkAvailable=true;
   const server=createServer(async (req,res)=>{
     const path=new URL(req.url,'http://localhost').pathname;
     requests.push(path);
+    if(!networkAvailable){res.writeHead(503,{'Cache-Control':'no-store'});res.end('network unavailable');return;}
+    if(path==='/little-mazes/network-probe'){res.writeHead(200,{'Cache-Control':'no-store'});res.end('online');return;}
     try {
       if(!path.startsWith('/little-mazes/')) throw Error('outside scope');
       const relative=path.slice('/little-mazes/'.length)||'index.html';
@@ -58,7 +61,7 @@ export async function harness() {
     browser=await ({chromium,webkit}[engine]).launch(process.env.BROWSER_PATH?{executablePath:process.env.BROWSER_PATH}:{});
   } catch(e) {await new Promise(r=>server.close(r));throw e;}
   const url='http://127.0.0.1:'+server.address().port+'/little-mazes/';
-  return {browser,url,overrides,requests,async close(){await browser.close();await new Promise(r=>server.close(r));}};
+  return {browser,url,overrides,requests,setNetworkAvailable(value){networkAvailable=value;},async close(){await browser.close();await new Promise(r=>server.close(r));}};
 }
 export async function session(h, {viewport={width:430,height:932},scale=3,prefs=defaultPrefs,saved={_collection:collection},insets,seed=137}={}) {
   const context=await h.browser.newContext({viewport,deviceScaleFactor:scale,isMobile:true,hasTouch:true,reducedMotion:'reduce',locale:'en-US'});
@@ -108,6 +111,24 @@ export const ready=async(page,key)=>{
   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
 };
 export const offlineReady=page=>page.waitForFunction(()=>navigator.serviceWorker.controller && document.querySelector('#connection').classList.contains('ready'));
+// WebKit's headless network emulation can abort navigation before service
+// workers see the request. Deny all server assets instead (also bypass the
+// HTTP cache via no-store). Chromium additionally exercises setOffline().
+export async function setOffline(h,s,offline){
+  if(offline){
+    assert.equal(await s.page.evaluate(async()=> (await fetch('./network-probe?'+Date.now(),{cache:'no-store'})).ok),true,'uncached network access works before disconnect');
+  }
+  h.setNetworkAvailable(!offline);
+  if(engine==='chromium') await s.context.setOffline(offline);
+  if(offline){
+    const reachable=await s.page.evaluate(async()=>{
+      try{return (await fetch('./network-probe?'+Date.now(),{cache:'no-store'})).ok;}
+      catch{return false;}
+    });
+    assert.equal(reachable,false,'uncached network access is unavailable');
+  }
+}
+
 export async function rotate(page,viewport,level) {
   await page.setViewportSize(viewport);
   await ready(page,mazeKey(viewport,level));

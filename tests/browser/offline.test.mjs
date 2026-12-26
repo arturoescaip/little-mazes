@@ -1,13 +1,13 @@
 import test,{before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
-import {harness,session,fixture,collection,defaultPrefs,saves,prefs,ready,rotate,offlineReady,tap,solveKeyboard,keyboardMove,neighborCells,captureFailure,mazeKey} from './support.mjs';
+import {harness,session,fixture,collection,defaultPrefs,saves,prefs,ready,rotate,offlineReady,setOffline,tap,solveKeyboard,keyboardMove,neighborCells,captureFailure,mazeKey} from './support.mjs';
 let h;
 before(async()=>{h=await harness();});after(async()=>{await h?.close();});
 const key='portrait:1';
 test('cached app can reopen offline, generate/solve, collect/unlock, rotate, change level and retain settings',{timeout:90000},async()=>{
   const s=await session(h,{saved:{_collection:collection,[key]:fixture()}});
-  await captureFailure(s,'offline-play',async()=>{
+  try {await captureFailure(s,'offline-play',async()=>{
     let {page}=s;
     await offlineReady(page);
     const cached=await page.evaluate(async()=>{
@@ -18,7 +18,7 @@ test('cached app can reopen offline, generate/solve, collect/unlock, rotate, cha
     for(const asset of ['index.html','styles.css','manifest.webmanifest','assets/icon-192.png','assets/icon-512.png','assets/victory.mp3',...(await readdir('dist')).filter(f=>f.endsWith('.js')&&f!=='sw.js')])
       assert.ok(cached.includes(asset),'cached '+asset);
     await page.evaluate(()=>localStorage.setItem('unrelated','keep'));
-    await s.context.setOffline(true);
+    await setOffline(h,s,true);
     await page.close();page=await s.context.newPage();s.page=page;
     await page.goto(h.url);await ready(page,key);await offlineReady(page);
     await solveKeyboard(page,key);
@@ -69,7 +69,7 @@ test('cached app can reopen offline, generate/solve, collect/unlock, rotate, cha
     await tap(page,'restart');await ready(page,'portrait:5');
     assert.equal((await saves(page))['portrait:5'].player,(await saves(page))['portrait:5'].maze.start);
     assert.deepEqual((await saves(page))['landscape:5'],expected['landscape:5']);
-  });
+  });} finally {h.setNetworkAvailable(true);}
 });
 
 const legacyRoot=new URL('../fixtures/legacy-v0.16/',import.meta.url);
@@ -110,12 +110,12 @@ test('real pre-TypeScript app upgrades on the same origin; failed install keeps 
       await attemptUpdate(page);
       await page.waitForFunction(()=>window.__upgradeState==='redundant');
       assert.ok((await page.evaluate(()=>caches.keys())).includes(oldKey),'failed new install retains old active cache');
-      await s.context.setOffline(true);
+      await setOffline(h,s,true);
       await page.reload();await ready(page,active);
       assert.equal(await page.locator('.version-label').textContent(),'v0.16');
       assert.deepEqual((await saves(page))[active],oldGames[active]);
       h.overrides.clear();
-      await s.context.setOffline(false);
+      await setOffline(h,s,false);
       // Retry with complete assets. An update found during reconnection may
       // already be installing; wait for actual new controller/cache cleanup.
       // An offline reload may cause an automatic, failed update. Retry the
@@ -148,10 +148,10 @@ test('real pre-TypeScript app upgrades on the same origin; failed install keeps 
       assert.deepEqual((await saves(page))._collection.progress,oldGames._collection.progress);
       assert.equal(await page.evaluate(()=>localStorage.getItem('unrelated')),'keep');
       assert.ok((await page.evaluate(()=>caches.keys())).includes('unrelated-cache'));
-      await s.context.setOffline(true);
+      await setOffline(h,s,true);
       await page.reload();await ready(page,active);await offlineReady(page);
       await tap(page,'new-maze');await ready(page,active);
       assert.notDeepEqual((await saves(page))[active].maze,oldGames[active].maze);
     });
-  } finally {h.overrides.clear();}
+  } finally {h.overrides.clear();h.setNetworkAvailable(true);}
 });
