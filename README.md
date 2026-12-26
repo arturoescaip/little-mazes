@@ -30,21 +30,29 @@ npm test
 npm start
 ```
 
-Optional browser-level viewport regression (requires a locally installed Playwright browser; not an app dependency):
+### Regression testing
 
 ```sh
-npm install --no-save --package-lock=false playwright
-npx playwright install webkit
-npm run test:layout
+npm ci
+npx playwright install chromium webkit
+npm run test:all
 ```
 
-The optional suite uses an isolated local server and fresh browser contexts, checks controls, overlays, both reset flows, offline reload, and rotation at nine representative viewport sizes plus a dedicated saved-maze rotation check. Set `BROWSER=chromium` for Chromium. Emulation is not a substitute for a physical iOS device check.
+- `npm test`: compiles strict TypeScript and runs the native Node test suite.
+- `npm run test:browser`: tests the existing `dist/` artifact, on Chromium and WebKit; run `npm test` first.
+- `BROWSER=chromium npm run test:browser`: run just one engine.
+- `npm run test:layout`: rebuild and run the original browser layout suite alone (defaults to WebKit).
+- `npm run test:visual:update`: explicitly regenerate Chromium visual references after an intentional visual change. Review diffs and commit only approved reference images. This never runs in CI.
+
+The required browser suite retains the original checks and adds all five difficulties across phone/iPad, both orientations, browser-chrome heights, safe insets and smaller viewports. It checks independent maximum-fit geometry, square cells, painted pixels, tap controls, continuous drag, multi-contact input in Chromium, all ten saved mazes, partial storage failure, offline gameplay, and a real pre-TypeScript release upgrade (including an interrupted installation). Chromium checks 13 reference screenshots; WebKit runs the corresponding structural and painted-pixel checks without cross-engine screenshot comparison. Failures save screenshots/traces under ignored `test-results/`. Playwright, pixelmatch and PNG decoding are pinned development dependencies only.
+
+WebKit emulation does not substitute for real iOS Safari/PWA touch, browser chrome, safe-area and audio checks. Chromium's CDP can inject multiple native touch contacts; WebKit exercises browser taps and pointer/cancellation paths instead. Test sounds with a real device periodically.
 
 Open http://localhost:8000. The build compiles the TypeScript app and service worker into JavaScript and copies static assets to the ignored `dist/` directory. `npm run typecheck` checks all TypeScript modules without emitting files, and `npm test` checks the built application. The service worker runs on localhost or HTTPS. For changes to cached assets, increment the cache version inside `sw.ts`; reload the app after the new worker has downloaded its cache to load the updated version.
 
 ## Deploy to GitHub Pages
 
-Before merging the TypeScript migration, in the repository's **Settings → Pages**, change the source to **GitHub Actions**. The checked-in workflow runs tests on pull requests and builds and deploys the `dist/` artifact on pushes to main after all checks pass. No generated files need to be committed. The existing URL and storage keys are unchanged. All app URLs are relative, so the app works under a repository subpath.
+The repository's **Settings → Pages** source should remain **GitHub Actions**. The checked-in workflow compiles once, runs Node and required Chromium/WebKit regression tests on pull requests and main, and uploads/deploys the exact tested `dist/` artifact only when all checks pass. No additional manual deployment steps. No generated files need to be committed. The existing URL and storage keys are unchanged. All app URLs are relative, so the app works under a repository subpath.
 
 ### TypeScript migration
 
@@ -82,6 +90,6 @@ A first online launch is required. If iPadOS clears website data (such as due to
 - `sw.ts`, `manifest.webmanifest`, `assets/`: install and offline functionality.
 - `tests/`: automated domain, session, input/UI integration, persistence and offline tests.
 
-The dependency direction is from the composition root to focused adapters, and from those adapters toward the game session and pure domain modules. The session does not import browser code or access DOM/storage globals. The UI receives read-only game/collection views and requests explicit state changes. For example, input calls `session.moveToward(point)`; maze logic owns collision checks, the session owns gem/score accounting, and the app consumes `session.takeMoveOutcome()` to coordinate visual and sound feedback. Avoid duplicating game rules in UI code. Existing persisted mazes and collection data keep their v1 storage schemas.
+The dependency direction is from the composition root to focused adapters, and from those adapters toward the game session and pure domain modules. The session does not import browser code or access DOM/storage globals. The UI receives read-only game/collection views and requests explicit state changes. For example, input calls `session.moveToward(point)`; maze logic owns collision checks, the session owns gem/score accounting, and the app consumes `session.takeMoveOutcome()` to coordinate visual and sound feedback. Avoid duplicating game rules in UI code. Existing persisted mazes and collection data keep their v1 storage schemas. Starting with v0.20, an additive `_score` field in the progress record makes score and completed maze persistence atomic; older saves without this field fall back to the legacy preference score.
 
 No analytics, accounts, ads, personal information, or external runtime assets.

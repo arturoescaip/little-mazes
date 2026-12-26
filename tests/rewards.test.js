@@ -86,3 +86,23 @@ test('untrusted collection data is validated without losing known progress', () 
   assert.equal(collection.selected, 'explorer');
   assert.equal(collection.total, 0);
 });
+
+test('malformed gem records cannot introduce duplicate cells or exceed the reward cap',()=>{
+  const game=createGame(generateMaze(7,7));
+  const eligible=[...Array(49).keys()].filter(cell=>cell!==game.maze.start&&cell!==game.maze.goal);
+  const saved=[...eligible.flatMap(cell=>[{cell,color:'not-a-color'},{cell,color:'pink'},{cell,color:'gold'}]),{cell:1.5,color:'ruby'}];
+  const restored=restoreGems(game,saved);
+  assert.equal(restored.length,5);
+  assert.equal(new Set(restored.map(g=>g.cell)).size,5);
+  assert.ok(restored.every(g=>g.color==='pink'));
+});
+
+test('fully unlocked collection remains stable when receiving more gems',()=>{
+  const state=restoreCollection({unlocked:CHARACTERS.map(c=>c.id),selected:'astronaut',total:47,progress:['pink']});
+  assert.equal(nextGoal(state),0);assert.deepEqual(state.progress,[]);
+  for(const color of Object.keys(GEM_COLORS))assert.equal(awardGem(state,color,()=>0),null);
+  assert.equal(state.total,47+Object.keys(GEM_COLORS).length);
+  assert.equal(state.selected,'astronaut');
+  assert.deepEqual(state.pending,[]);
+  assert.deepEqual(restoreCollection(JSON.parse(JSON.stringify(state))),state);
+});

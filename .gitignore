@@ -160,3 +160,6 @@ vite.config.ts.timestamp-*
 .codex/
 .DS_Store
 .env*
+
+# Browser regression failure artifacts (reference screenshots are tracked)
+test-results/

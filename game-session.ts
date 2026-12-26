@@ -25,7 +25,7 @@ interface SessionOptions {
   readonly progress: { games: SavedGames; collection: Collection };
   readonly board: BoardShape;
   readonly persistPreferences: (preferences: Preferences) => boolean;
-  readonly persistProgress: (games: SavedGames, collection: Collection) => boolean;
+  readonly persistProgress: (games: SavedGames, collection: Collection, score: number) => boolean;
   readonly random?: RandomSource;
 }
 export type MoveOutcome =
@@ -68,7 +68,7 @@ export function createGameSession({ preferences, progress, board, persistPrefere
 
   let game = selectMaze('resume', board);
   const savePreferences = () => persistPreferences(prefs);
-  const save = () => persistProgress(games, collection);
+  const save = () => persistProgress(games, collection, prefs.score);
 
   function changeLevel(delta: number, shape: BoardShape): boolean {
     const next = prefs.level + delta;

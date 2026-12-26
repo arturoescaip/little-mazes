@@ -72,3 +72,28 @@ test('a damaged snapshot is ignored without erasing another valid maze or collec
   assert.ok(restored.games.get('portrait:1').gems.length);
   assert.deepEqual(restored.collection, collection);
 });
+
+test('atomic progress score takes precedence over legacy preferences, but invalid metadata does not',()=>{
+  const {provider}=memoryStorage([[preferencesKey,JSON.stringify({level:3,score:17,sound:false,animations:true})]]);
+  assert.equal(loadPreferences(provider).score,17,'legacy fallback');
+  for(const invalid of [-1,1.5,'18',null,Number.MAX_SAFE_INTEGER+1]){
+    const {provider:invalidProvider}=memoryStorage([[preferencesKey,JSON.stringify({score:17})],[gamesKey,JSON.stringify({_score:invalid})]]);
+    assert.equal(loadPreferences(invalidProvider).score,17);
+  }
+  assert.ok(saveProgress(new Map(),restoreCollection(),provider,18));
+  assert.deepEqual(loadPreferences(provider),{level:3,score:18,sound:false,animations:true});
+  assert.ok(saveProgress(new Map(),restoreCollection(),provider,0));
+  assert.equal(loadPreferences(provider).score,0,'reset zero cannot be replaced by old score');
+});
+
+test('legacy JavaScript v0.16 saved state restores exact geometry, position, gems and collection', async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const old=JSON.parse(await readFile(new URL('fixtures/saves/v0.16.json',import.meta.url),'utf8'));
+  const {provider}=memoryStorage([[preferencesKey,JSON.stringify(old.preferences)],[gamesKey,JSON.stringify(old.progress)]]);
+  const restored=loadProgress(provider);
+  const snap=old.progress['landscape:5'];
+  assert.deepEqual({...snapshotGame(restored.games.get('landscape:5')),gems:restored.games.get('landscape:5').gems},snap);
+  assert.equal(restored.collection.selected,old.progress._collection.selected);
+  assert.deepEqual(restored.collection.progress,old.progress._collection.progress);
+  assert.deepEqual(loadPreferences(provider),old.preferences);
+});

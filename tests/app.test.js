@@ -592,7 +592,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     assert.deepEqual(rewardState(),{unlocked:['explorer','fox','dog'],pending:[],selected:'explorer',pendingGems:{},total:0,progress:[]});
     const afterCollection=JSON.parse(storage.get(saveKey));
     for(const [key, snapshot] of Object.entries(currentGames)){
-      if(key==='_collection') continue;
+      if(key.startsWith('_')) continue;
       const {gems:oldGems,...oldMaze}=snapshot;
       const {gems:newGems,...newMaze}=afterCollection[key];
       assert.deepEqual(newMaze,oldMaze,'collection reset preserves every saved maze and trail');
@@ -617,7 +617,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     const configured=JSON.parse(storage.get('little-mazes.preferences.v1'));
     allReset.fire('click');
     confirm.fire('click');
-    assert.deepEqual(Object.keys(JSON.parse(storage.get(saveKey))).sort(),['_collection','landscape:1']);
+    assert.deepEqual(Object.keys(JSON.parse(storage.get(saveKey))).sort(),['_collection','_score','landscape:1']);
     assert.equal(saved('landscape:1').won,false);
     assert.equal(saved('landscape:1').player,saved('landscape:1').maze.start);
     assert.deepEqual(JSON.parse(storage.get('little-mazes.preferences.v1')),{...configured,score:0,level:1});

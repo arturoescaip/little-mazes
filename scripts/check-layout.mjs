@@ -1,7 +1,7 @@
-// Optional real-browser regression suite. See README; no runtime dependency.
+// Retained real-browser regression suite. See README; no runtime dependency.
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdir } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -55,8 +55,8 @@ try {
   browser = await playwright[engine].launch(process.env.BROWSER_PATH ? {executablePath:process.env.BROWSER_PATH} : {});
   for (const [name,width,height,scale,inset] of process.env.ROTATION_ONLY ? [] : cases) {
     const context = await browser.newContext({viewport:{width,height},deviceScaleFactor:scale,isMobile:true,hasTouch:true});
+    const page = await context.newPage();
     try {
-      const page = await context.newPage();
       const errors=[]; page.on('pageerror',e=>errors.push(e.message));
       await page.addInitScript((safeInset) => {
         if (safeInset) document.addEventListener('DOMContentLoaded', () => {
@@ -129,7 +129,7 @@ try {
       await page.locator('#reset-collection').tap();
       await page.locator('#reset-confirm').tap();
       const afterCollection=await save();
-      for(const k of Object.keys(preCollection).filter(k=>k!=='_collection')) {
+      for(const k of Object.keys(preCollection).filter(k=>!k.startsWith('_'))) {
         const {gems:oldGems,...oldMaze}=preCollection[k];
         const {gems:newGems,...newMaze}=afterCollection[k];
         assert.deepEqual(oldMaze,newMaze,name+' collection reset keeps geometry and movement');
@@ -140,21 +140,25 @@ try {
       const after=await save();
       assert.equal(after._collection.total,0);
       assert.deepEqual(after._collection.unlocked,['explorer','fox','dog']);
-      assert.deepEqual(Object.keys(after).sort(),['_collection',key].sort());
+      assert.deepEqual(Object.keys(after).sort(),['_collection','_score',key].sort());
       await page.locator('#settings-close').tap();
       await context.setOffline(true);
       await page.reload();
       assert.equal((await save())._collection.total,0,name+' reset survives offline reload');
       assert.deepEqual(errors,[],name+' no script errors');
       console.log('PASS '+name);
+    } catch(error) {
+      await mkdir('test-results/'+engine,{recursive:true});
+      await page.screenshot({path:'test-results/'+engine+'/legacy-'+name.replaceAll(' ','-')+'.png'}).catch(()=>{});
+      throw error;
     } finally { await context.close(); }
   }
 
   // Real resize/rotation regression at the hardest level, including an
   // existing narrow saved board from an earlier app version.
   const context = await browser.newContext({viewport:{width:430,height:932},deviceScaleFactor:3,isMobile:true,hasTouch:true});
+  const page = await context.newPage();
   try {
-    const page = await context.newPage();
     const errors=[]; page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(() => {
       if (!localStorage.getItem('little-mazes.preferences.v1')) {
@@ -223,6 +227,10 @@ try {
     assert.deepEqual(errors,[]);
     if(process.env.ROTATION_SCREENSHOT) await page.screenshot({path:process.env.ROTATION_SCREENSHOT});
     console.log('PASS rotation, legacy landscape save, square cells, and wide shuffle');
+  } catch(error) {
+    await mkdir('test-results/'+engine,{recursive:true});
+    await page.screenshot({path:'test-results/'+engine+'/legacy-rotation.png'}).catch(()=>{});
+    throw error;
   } finally { await context.close(); }
 } finally {
   await browser?.close();

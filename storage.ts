@@ -36,12 +36,20 @@ export function parsePreferences(value: unknown): Preferences {
 }
 
 export function loadPreferences(storage: StorageProvider = browserStorage): Preferences {
+  let preferences = parsePreferences(undefined);
   try {
-    const saved: unknown = JSON.parse(storage().getItem(preferencesKey) || '{}');
-    return parsePreferences(saved);
-  } catch {
-    return parsePreferences(undefined);
-  }
+    preferences = parsePreferences(JSON.parse(storage().getItem(preferencesKey) || '{}'));
+  } catch { /* Preferences may be absent or damaged independently of progress. */ }
+  // The score is authoritative alongside the completed maze, not in a
+  // second write that can fail independently. Older saves have no _score.
+  try {
+    const saved: unknown = JSON.parse(storage().getItem(gamesKey) || '{}');
+    if (isRecord(saved) && typeof saved._score === 'number' &&
+        Number.isSafeInteger(saved._score) && saved._score >= 0) {
+      preferences.score = saved._score;
+    }
+  } catch { /* Retain the legacy preference score when progress is unavailable. */ }
+  return preferences;
 }
 
 export function savePreferences(prefs: Preferences, storage: StorageProvider = browserStorage): boolean {
@@ -80,11 +88,12 @@ export function loadProgress(storage: StorageProvider = browserStorage): ReturnT
   }
 }
 
-export function saveProgress(games: SavedGames, collection: Collection, storage: StorageProvider = browserStorage): boolean {
+export function saveProgress(games: SavedGames, collection: Collection, storage: StorageProvider = browserStorage, score?: number): boolean {
   try {
     storage().setItem(gamesKey, JSON.stringify({
       ...Object.fromEntries([...games].map(([key, game]) => [key, { ...snapshotGame(game), gems: game.gems }])),
       _collection: collection,
+      ...(score === undefined ? {} : { _score: score }),
     }));
     return true;
   } catch { return false; }

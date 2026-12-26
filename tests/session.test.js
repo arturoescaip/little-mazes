@@ -8,17 +8,17 @@ import { loadPreferences, loadProgress, savePreferences, saveProgress, gamesKey,
 const portrait={horizontal:false,aspect:.7};
 const landscape={horizontal:true,aspect:2.4};
 function seeded(seed=42) { return () => ((seed=Math.imul(1664525,seed)+1013904223|0)>>>0)/2**32; }
-function fixture({saved, prefs, writable=true}={}) {
+function fixture({saved, prefs, writable=true, failedKeys=new Set()}={}) {
   const values=new Map([
     [preferencesKey, JSON.stringify(prefs??{level:1,score:7,sound:false,animations:false})],
     [gamesKey, JSON.stringify(saved??{})],
   ]);
   const port=()=>({getItem:key=>values.get(key)??null,
-    setItem:(key,value)=>{if(!writable)throw new Error('storage denied');values.set(key,value);}});
+    setItem:(key,value)=>{if(!writable||failedKeys.has(key))throw new Error('storage denied');values.set(key,value);}});
   const make=(board=portrait)=>createGameSession({
     preferences:loadPreferences(port),progress:loadProgress(port),board,
     persistPreferences:p=>savePreferences(p,port),
-    persistProgress:(games,collection)=>saveProgress(games,collection,port),
+    persistProgress:(games,collection,score)=>saveProgress(games,collection,port,score),
     random:seeded(),
   });
   return {make,read:()=>JSON.parse(values.get(gamesKey)),prefs:()=>JSON.parse(values.get(preferencesKey))};
@@ -121,7 +121,7 @@ test('session collection reset preserves maze state and full reset preserves pre
   session.togglePreference('sound');
   assert.equal(session.resetProgress('all',landscape),true);
   assert.equal(session.save(),true);
-  assert.deepEqual(Object.keys(read()).sort(),['_collection','landscape:1']);
+  assert.deepEqual(Object.keys(read()).sort(),['_collection','_score','landscape:1']);
   assert.deepEqual(prefs(),{level:1,score:0,sound:true,animations:false});
   assert.equal(session.game.player,session.game.maze.start);
 });
@@ -135,4 +135,73 @@ test('failed persistence does not block the in-memory session, and is reported t
   assert.equal(session.game.player,session.game.maze.start);
   assert.equal(session.savePreferences(),false);
   assert.equal(session.save(),false);
+});
+
+test('all ten difficulty/orientation snapshots survive independent transitions and reload',()=>{
+  const {make,read}=fixture();
+  const session=make();
+  const expected={};
+  for(let level=1;level<=5;level++){
+    for(const [name,shape] of [['portrait',portrait],['landscape',landscape]]){
+      session.openMaze('resume',shape);
+      moveOnce(session);
+      // Include a genuinely fractional position in the saved maze.
+      const n=neighbors(session.game.maze,session.game.player)[0];
+      const cols=session.game.maze.cols;
+      const p=session.game.position;
+      session.moveToward({x:p.x+((n%cols+.5)-p.x)*.25,y:p.y+((Math.floor(n/cols)+.5)-p.y)*.25});
+      session.takeMoveOutcome();
+      expected[name+':'+level]=snapshot(session.game);
+      assert.ok(session.save());
+    }
+    if(level<5) assert.ok(session.changeLevel(1,portrait));
+  }
+  const restored=make();
+  for(let level=5;level>=1;level--){
+    for(const [name,shape] of [['landscape',landscape],['portrait',portrait]]){
+      restored.openMaze('resume',shape);
+      assert.deepEqual(snapshot(restored.game),expected[name+':'+level]);
+    }
+    if(level>1)assert.ok(restored.changeLevel(-1,portrait));
+  }
+  for(const [key,snap] of Object.entries(expected))assert.deepEqual(read()[key],snap);
+});
+
+for(const failedKey of [gamesKey,preferencesKey]){
+  test('completion score and saved win remain consistent if '+failedKey+' write fails',()=>{
+    const failedKeys=new Set();
+    const {make}=fixture({failedKeys});
+    const session=make();
+    assert.ok(session.save());
+    for(const cell of hintRoute(session.game.maze,session.game.player,session.game.maze.walls.length).slice(1))step(session,cell);
+    assert.equal(session.takeMoveOutcome().kind,'won');
+    failedKeys.add(failedKey);
+    session.savePreferences();
+    session.save();
+    failedKeys.clear();
+    const restored=make();
+    assert.equal(restored.preferences.score,restored.game.won?8:7,'score and completion must come from the same successful write');
+    if(!restored.game.won){
+      for(const cell of hintRoute(restored.game.maze,restored.game.player,restored.game.maze.walls.length).slice(1))step(restored,cell);
+      assert.equal(restored.preferences.score,8,'replaying an unsaved win awards only one durable star');
+    }
+  });
+}
+
+test('multiple pending unlocks persist across reload; only revealed characters can be selected',()=>{
+  const {make}=fixture({saved:{_collection:{unlocked:['explorer','fox','dog','cat','robot'],pending:['cat','robot'],
+    pendingGems:{cat:['pink','ruby','gold'],robot:['pink','pink','emerald','gold','ruby']},selected:'fox',total:8,progress:[]}}});
+  const session=make();
+  assert.equal(session.selectCharacter('cat'),false);
+  assert.equal(session.selectCharacter('robot'),false);
+  assert.equal(session.selectCharacter('dragon'),false);
+  for(const cell of hintRoute(session.game.maze,session.game.player,session.game.maze.walls.length).slice(1))step(session,cell);
+  session.takeMoveOutcome();session.savePreferences();session.save();
+  const restored=make();
+  assert.deepEqual(restored.collection.pending.slice(0,2),['cat','robot']);
+  assert.ok(restored.nextMaze(true,portrait));
+  assert.equal(restored.collection.selected,'cat');
+  assert.ok(!Object.hasOwn(restored.collection.pendingGems,'cat'));
+  assert.ok(restored.collection.pending.includes('robot'));
+  assert.equal(restored.selectCharacter('robot'),false);
 });

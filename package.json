@@ -1,16 +1,23 @@
 {
   "name": "little-mazes",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "private": true,
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit && tsc -p tsconfig.sw.json --noEmit",
     "build": "node scripts/build.mjs",
-    "test": "npm run build && node --test tests/*.test.js",
+    "test": "npm run build && npm run test:node",
     "test:layout": "npm run build && node scripts/check-layout.mjs",
-    "start": "npm run build && python3 -m http.server 8000 --directory dist"
+    "start": "npm run build && python3 -m http.server 8000 --directory dist",
+    "test:node": "node --test tests/*.test.js",
+    "test:browser": "node scripts/run-browser-tests.mjs",
+    "test:all": "npm test && npm run test:browser",
+    "test:visual:update": "node scripts/update-visual.mjs"
   },
   "devDependencies": {
+    "pixelmatch": "7.1.0",
+    "playwright": "1.62.1",
+    "pngjs": "7.0.0",
     "typescript": "5.9.3"
   }
 }

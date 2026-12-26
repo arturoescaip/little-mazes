@@ -25,7 +25,8 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const viewport = createBoardViewport({ root, canvas, wrap: boardWrap, area: $('board-area') });
 const session = createGameSession({
   preferences: loadPreferences(), progress: loadProgress(), board: viewport.shape(),
-  persistPreferences: savePreferences, persistProgress: saveProgress,
+  persistPreferences: savePreferences,
+  persistProgress: (games, collection, score) => saveProgress(games, collection, undefined, score),
 });
 const sounds = new SoundEffects({ enabled: session.preferences.sound });
 const animationsEnabled = () => session.preferences.animations && !reducedMotion.matches;
@@ -149,8 +150,8 @@ function afterMove() {
   else hints.noteAttempt();
   view.draw();
   if (outcome.kind !== 'won') return;
-  session.savePreferences();
-  session.save();
+  // Only mirror the score to legacy preferences after the atomic progress write.
+  if (session.save()) session.savePreferences();
   syncScore();
   vibrate([25, 35, 25]);
   sounds.play('win');
@@ -203,7 +204,7 @@ syncSettings();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.19';
+  connection.textContent = 'Ready for offline play · v0.20';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {

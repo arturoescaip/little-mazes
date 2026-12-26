@@ -1,0 +1,493 @@
+:root {
+  color-scheme: light;
+  font-family: ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif;
+  color: #263c3b;
+  background: #f9f5ea;
+  font-synthesis: none;
+  -webkit-tap-highlight-color: transparent;
+  --green: #286b59;
+  --ink: #263c3b;
+}
+/* Little Mazes is a touch game, not selectable reading content. In
+   particular, WebKit needs its prefixed selection and callout properties. */
+* { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-user-drag: none; }
+html, body { overscroll-behavior: none; }
+::selection { background: transparent; }
+
+body { margin: 0; min-height: 100dvh; padding: max(20px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); }
+body, button, select { font-family: ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif; }
+button, select { font-size: 1rem; font-weight: 750; }
+button { cursor: pointer; min-height: 52px; padding: 12px 19px; border: 0; border-radius: 16px; touch-action: manipulation; }
+button:active { transform: translateY(2px); }
+button:focus-visible, select:focus-visible, canvas:focus-visible { outline: 3px solid #a85b28; outline-offset: 4px; }
+[hidden] { display: none !important; }
+.app { touch-action: none; max-width: 720px; min-height: calc(100dvh - 40px); margin: 0 auto; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 15px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand img { border-radius: 15px; flex-shrink: 0; width: 54px; height: 54px; }
+h1 { font-size: clamp(1.5rem, 4.5vw, 2.1rem); letter-spacing: -.055em; line-height: 1.05; margin: 0; }
+.primary { background: var(--green); color: white; box-shadow: 0 4px 0 #174d42; }
+.secondary { color: var(--ink); background: #fffdf7; box-shadow: 0 3px 0 #e2ddce; border: 1px solid #e2ddce; }
+.game { background: #fffdf7; padding: 16px; border: 1px solid #e2ddce; border-radius: 25px; box-shadow: 0 5px 0 #ebe4d4; display: flex; flex-direction: column; gap: 13px; }
+.app.is-dragging .toolbar, .app.is-dragging .win-card button, .app.is-dragging .settings-button { pointer-events: none; }
+/* The hint is the only safe control a second finger can press during a drag. */
+.app.is-dragging .toolbar > .hint-button { pointer-events: auto; }
+/* The frequently used hint gets a separate, centered touch target. On
+   roomy screens balance the two outer tracks, despite their unequal groups. */
+.toolbar {
+  display: grid;
+  grid-template-columns: minmax(min-content, 1fr) clamp(112px, 18vw, 184px) minmax(min-content, 1fr);
+  align-items: center;
+  column-gap: clamp(16px, 3vw, 34px);
+  min-width: 0;
+}
+.toolbar > .difficulty { grid-column: 1; grid-row: 1; justify-self: end; }
+.toolbar > .hint-button { grid-column: 2; grid-row: 1; width: 100%; min-width: 0; }
+.toolbar > .actions { grid-column: 3; grid-row: 1; justify-self: start; }
+.difficulty, .actions { display: flex; align-items: center; gap: 5px; }
+.icon-button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 48px; width: 50px; padding: 7px; border-radius: 12px; }
+.icon-button svg { width: 27px; height: 27px; flex-shrink: 0; }
+.hint-button svg { width: 30px; height: 30px; }
+.hint-button { color: #94641b; background: #fff4ce; border-color: #e9d49a; box-shadow: 0 3px 0 #e6d6aa; }
+.hint-button.is-suggested, .hint-button.is-active { background: #ffe19a; border-color: #c89126; color: #80520e; }
+.hint-button.is-suggested .bulb, .hint-button.is-active .bulb { fill: #ffca4f; }
+.hint-button.is-suggested { animation: hint-nudge 1.15s ease-in-out 3; }
+@keyframes hint-nudge {
+  0%, 100% { box-shadow: 0 3px 0 #e6d6aa; }
+  50% { box-shadow: 0 3px 0 #e6d6aa, 0 0 0 4px #f5c04d86; }
+}
+.icon-button:disabled { opacity: .40; cursor: default; box-shadow: none; transform: none; }
+.level-indicator { display: flex; flex-direction: column; justify-content: center; align-items: center; background: #e6f1df; color: #286b59; border: 1px solid #d4dfd0; border-radius: 12px; min-width: 48px; height: 48px; padding: 4px 8px; gap: 3px; }
+.level-indicator strong { font-size: .95rem; line-height: 1; }
+.level-bars { height: 20px; display: flex; align-items: flex-end; gap: 2px; }
+.level-bars i { width: 4px; border-radius: 2px; background: #378160; opacity: .17; }
+.level-bars i.filled { opacity: 1; }
+.level-bars i:nth-child(1) { height: 6px; }
+.level-bars i:nth-child(2) { height: 9px; }
+.level-bars i:nth-child(3) { height: 13px; }
+.level-bars i:nth-child(4) { height: 16px; }
+.level-bars i:nth-child(5) { height: 20px; }
+.score { display: flex; align-items: center; gap: 6px; background: #fff4cc; border: 1px solid #ebdca8; border-radius: 16px; padding: 8px 13px; color: #795119; }
+.score > span { color: #b8791d; font-size: 1.75rem; line-height: 1; }
+.score strong { font-size: 1.3rem; }
+.board-area { display: grid; place-items: center; min-width: 0; min-height: 0; width: 100%; }
+.board-wrap { width: min(100%, 68dvh); margin: auto; position: relative; background: #e7eddf; border-radius: 12px; padding: 7px; touch-action: none; }
+canvas { width: 100%; aspect-ratio: 1; display: block; touch-action: none; user-select: none; cursor: grab; }
+canvas:active { cursor: grabbing; }
+canvas.is-dragging { outline: 3px solid #53a779; outline-offset: 3px; border-radius: 5px; }
+.hint { color: #596f67; display: flex; justify-content: center; align-items: center; gap: 8px; min-height: 28px; }
+.hint svg { width: 27px; height: 27px; }
+.hint .hint-arrow { width: 21px; height: 21px; }
+.tiny-explorer { position: relative; background: #53a779; border: 1.5px solid #23604c; width: 27px; height: 27px; border-radius: 50%; display: flex; gap: 3px; justify-content: center; align-items: center; }
+.tiny-explorer i { width: 6px; height: 6px; margin-top: -4px; border: 1.8px solid #fffdf7; background: #203f36; border-radius: 50%; }
+.tiny-explorer::after { content: ""; width: 8px; height: 4px; border-bottom: 1.5px solid #203f36; border-radius: 0 0 7px 7px; position: absolute; bottom: 5px; }
+.hint-star { color: #b8791d; font-size: 28px; line-height: 1; }
+
+.connection::before { content: "•"; margin-right: 5px; }
+.connection.ready::before { color: #286b59; }
+.win { position: absolute; inset: 7px; z-index: 1; display: grid; place-items: center; background: rgba(38, 60, 59, .30); border-radius: 7px; }
+.win-card { width: min(88%, 280px); text-align: center; background: #fffdf7; border-radius: 23px; padding: 20px; box-shadow: 0 7px 0 #e9d6a7; }
+.big-star { display: block; line-height: 1.1; font-size: 5rem; color: #f2b83d; text-shadow: 0 4px #d59a29; }
+.win-card h2 { font-size: 1.9rem; letter-spacing: -.04em; margin: 8px 0 17px; }
+.win-card button { width: 100%; min-height: 52px; }
+/* Screen-wide, non-interactive celebration. The overlay is outside the
+   maze and its safe-area padding, so portrait and landscape both fill it. */
+.confetti {
+  position: fixed; inset: 0; width: 100%; height: 100%; aspect-ratio: auto;
+  z-index: 10; pointer-events: none; cursor: default;
+}
+.win.is-celebrating .win-card { animation: reward-pop .45s cubic-bezier(.2,.8,.3,1.15) both; }
+.win.is-celebrating .big-star { animation: star-cheer .9s .08s ease-in-out both; }
+.score.is-celebrating { animation: score-pop .6s .2s ease-out both; }
+@keyframes reward-pop {
+  from { transform: scale(.86); opacity: .6; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes star-cheer {
+  0% { transform: scale(.45) rotate(-24deg); }
+  38% { transform: scale(1.22) rotate(15deg); }
+  65% { transform: scale(.94) rotate(-9deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+@keyframes score-pop {
+  0%, 100% { transform: scale(1); }
+  38% { transform: scale(1.16); background: #ffeb9c; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; }
+  .confetti { display: none; }
+}
+@media (max-width: 420px) {
+  .brand img { width: 44px; height: 44px; }
+  .game { padding: 12px; }
+  .icon-button { width: 44px; }
+  .difficulty, .actions { gap: 4px; }
+  .level-indicator { min-width: 46px; padding: 4px; }
+}
+@media (max-width: 360px) {
+  .difficulty, .actions { gap: 2px; }
+  .level-indicator { min-width: 44px; }
+}
+@media (max-width: 340px) {
+  body { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
+  .game { padding: 9px; }
+}
+
+@media (max-width: 540px) {
+  .toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 13px 12px;
+  }
+  .toolbar > .difficulty { grid-column: 1; grid-row: 1; justify-self: start; }
+  .toolbar > .actions { grid-column: 2; grid-row: 1; justify-self: end; }
+  .toolbar > .hint-button {
+    grid-column: 1 / -1; grid-row: 2; justify-self: center;
+    width: min(70%, 200px); min-height: 52px;
+  }
+}
+
+/* The existing instruction pictogram is expendable on very short phones;
+   leave enough height for the maze rather than squeezing the controls. */
+@media (orientation: portrait) and (max-width: 540px) and (max-height: 650px) {
+  .hint { display: none; }
+}
+
+/* Landscape: one shallow toolbar above a wide rectangular maze. */
+@media (orientation: landscape) and (min-width: 520px) {
+  body {
+    --pad-top: max(5px, env(safe-area-inset-top));
+    --pad-bottom: max(5px, env(safe-area-inset-bottom));
+    --pad-left: max(8px, env(safe-area-inset-left));
+    --pad-right: max(8px, env(safe-area-inset-right));
+    --available-height: calc(100dvh - var(--pad-top) - var(--pad-bottom));
+    padding: var(--pad-top) var(--pad-right) var(--pad-bottom) var(--pad-left);
+  }
+  .app {
+    width: 100%;
+    max-width: none;
+    height: var(--available-height);
+    min-height: 0;
+    display: grid;
+    /* Equal outer tracks keep the center control centered on the screen,
+       not merely between the differently sized score and status. */
+    grid-template-columns: minmax(64px, 1fr) minmax(0, 8fr) minmax(64px, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 8px;
+  }
+  .game { display: contents; }
+  .top { display: contents; }
+  .top .score { grid-column: 1; grid-row: 1; justify-self: start; }
+  .top .settings-button { grid-column: 3; grid-row: 1; justify-self: end; }
+  .top .brand { display: none; }
+  .score { gap: 4px; padding: 6px 8px; border-radius: 12px; flex-shrink: 0; }
+  .score > span { font-size: 1.35rem; }
+  .score strong { font-size: 1.05rem; }
+  .toolbar {
+    grid-column: 2; grid-row: 1;
+    grid-template-columns: minmax(min-content, 1fr) clamp(112px, 18vw, 184px) minmax(min-content, 1fr);
+    gap: clamp(14px, 2.5vw, 30px);
+  }
+  .toolbar > .difficulty { grid-column: 1; grid-row: 1; justify-self: end; }
+  .toolbar > .hint-button { grid-column: 2; grid-row: 1; width: 100%; min-height: 44px; }
+  .toolbar > .actions { grid-column: 3; grid-row: 1; justify-self: start; }
+  .icon-button { width: 48px; min-height: 44px; }
+  .level-indicator { height: 44px; }
+  .board-area { grid-column: 1 / -1; grid-row: 2; height: 100%; }
+  .board-wrap { width: 100%; max-width: 100%; margin: 0; padding: 5px; border-radius: 10px; }
+  .hint { display: none; }
+  .win-card { padding: 12px; }
+  .big-star { font-size: clamp(2.5rem, 14dvh, 5rem); }
+  .win-card h2 { margin: 4px 0 10px; font-size: 1.4rem; }
+}
+
+@media (orientation: landscape) and (min-width: 520px) and (max-width: 720px) {
+  .app { column-gap: 8px; }
+  .toolbar {
+    grid-template-columns: minmax(min-content, 1fr) clamp(84px, 14vw, 112px) minmax(min-content, 1fr);
+    gap: 12px;
+  }
+  .icon-button { width: 44px; }
+}
+
+/* Portrait has its own full-height game layout. The square board and large
+   hint take priority; the title and secondary actions stay out of the way.
+   Keep this block portrait-only so landscape geometry is unchanged. */
+@media (orientation: portrait) {
+  body {
+    --portrait-top: max(10px, env(safe-area-inset-top));
+    --portrait-bottom: max(10px, env(safe-area-inset-bottom));
+    --portrait-left: max(10px, env(safe-area-inset-left));
+    --portrait-right: max(10px, env(safe-area-inset-right));
+    padding: var(--portrait-top) var(--portrait-right) var(--portrait-bottom) var(--portrait-left);
+  }
+  .app {
+    width: 100%;
+    max-width: 1000px;
+    height: calc(100dvh - var(--portrait-top) - var(--portrait-bottom));
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: stretch;
+    gap: clamp(10px, 1.6dvh, 18px);
+  }
+  .top { padding: 0 4px; min-width: 0; }
+  .brand { gap: 9px; min-width: 0; }
+  .brand img { width: clamp(40px, 7vw, 52px); height: clamp(40px, 7vw, 52px); border-radius: 12px; }
+  h1 { font-size: clamp(1.3rem, 5.5vw, 1.9rem); }
+  .score { flex-shrink: 0; padding: 7px 11px; border-radius: 13px; }
+  .score > span { font-size: 1.5rem; }
+  .score strong { font-size: 1.2rem; }
+  .game {
+    min-width: 0;
+    min-height: 0;
+    background: none;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: clamp(10px, 1.5dvh, 16px);
+    align-items: center;
+  }
+  .toolbar { display: contents; }
+  .toolbar > .difficulty { grid-column: 1; grid-row: 1; justify-self: start; margin-left: 4px; }
+  .toolbar > .actions { grid-column: 1; grid-row: 1; justify-self: end; margin-right: 4px; }
+  .icon-button { width: 48px; min-height: 48px; }
+  .level-indicator { height: 48px; min-width: 48px; }
+  .board-area { grid-column: 1; grid-row: 2; height: 100%; }
+  .board-wrap { width: 100%; max-width: 100%; margin: 0; padding: 5px; border-radius: 10px; }
+  .toolbar > .hint-button {
+    grid-column: 1;
+    grid-row: 3;
+    justify-self: center;
+    width: min(82%, 320px);
+    min-height: 58px;
+    border-radius: 16px;
+  }
+  .hint-button svg { width: 32px; height: 32px; }
+  .hint { display: none; }
+  .app.is-dragging .toolbar > * { pointer-events: none; }
+  .win { inset: 5px; }
+}
+
+@media (orientation: portrait) and (max-height: 650px) {
+  .app, .game { gap: 8px; }
+  .toolbar > .hint-button { min-height: 52px; }
+}
+
+/* Independent explorer layer: only its small canvas repaints for expressions. */
+.explorer-layer { position: absolute; top: 0; left: 0; width: 1px; height: 1px; aspect-ratio: auto; pointer-events: none; }
+.top .brand { flex: 1; min-width: 0; }
+.top .score, .settings-button { flex-shrink: 0; }
+.settings-button { color: #557066; flex-direction: column; gap: 1px; padding: 4px 3px; }
+.settings-button svg { width: 23px; height: 23px; }
+.version-label { color: #64776c; font-size: 10px; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; }
+#settings-dialog {
+  width: min(90vw, 360px); max-height: calc(100dvh - 20px);
+  padding: 0; border: 1px solid #dfdbcc; border-radius: 24px;
+  color: var(--ink); background: #fffdf7; box-shadow: 0 5px 0 #d7d3c4;
+  touch-action: manipulation;
+}
+#settings-dialog::backdrop { background: rgba(38, 60, 59, .48); }
+.settings-card { padding: 18px; display: grid; gap: 14px; }
+.settings-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.settings-heading h2 { font-size: 1.4rem; margin: 0; letter-spacing: -.03em; }
+.setting-switch {
+  display: flex; align-items: center; text-align: left; gap: 12px; width: 100%;
+  color: var(--ink); background: #f0f3e9; border: 1px solid #d4dfd0;
+  min-height: 64px; padding: 12px 14px;
+}
+.setting-switch > svg { width: 30px; height: 30px; flex-shrink: 0; color: var(--green); }
+.setting-switch > span:first-of-type { flex: 1; }
+.switch-track { width: 52px; height: 30px; padding: 3px; background: #a7b0a8; border-radius: 20px; display: flex; align-items: center; flex-shrink: 0; }
+.switch-track i { width: 24px; height: 24px; background: #fffdf7; border-radius: 50%; box-shadow: 0 1px 2px #344e4a40; }
+.setting-switch[aria-checked="true"] .switch-track { background: var(--green); justify-content: flex-end; }
+.sound-muted, .setting-switch[aria-checked="false"] .sound-waves { display: none; }
+.setting-switch[aria-checked="false"] .sound-muted { display: initial; }
+.settings-card .connection { font-size: .75rem; color: #64776c; text-align: center; }
+.win-art { display: flex; align-items: center; justify-content: center; gap: 15px; }
+.victory-explorer { width: clamp(38px, 9dvh, 62px); height: clamp(38px, 9dvh, 62px); border-width: 2px; gap: 6px; }
+.victory-explorer i { width: 25%; height: 25%; margin-top: -20%; }
+.victory-explorer::after { width: 34%; height: 23%; bottom: 17%; background: #203f36; border-radius: 0 0 50% 50%; }
+.win.is-celebrating .victory-explorer { animation: explorer-dance .65s ease-in-out 3; }
+@keyframes explorer-dance {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  25% { transform: translateY(-9px) rotate(-12deg) scale(1.04); }
+  75% { transform: translateY(-5px) rotate(12deg); }
+}
+.motion-off *, .motion-off *::before, .motion-off *::after { animation: none !important; }
+@media (orientation: portrait) and (max-width: 420px) {
+  .top { gap: 6px; }
+  .top .brand { gap: 6px; }
+  h1 { font-size: clamp(1.08rem, 5vw, 1.4rem); }
+  .top .score { padding: 6px 8px; }
+  .top .settings-button { width: 44px; }
+}
+
+/* Compact, picture-only collection. The first row remains the familiar
+   game controls in landscape; portrait fits the gems in the existing header. */
+.rewards { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; flex-shrink: 0; }
+.gem-progress { display: flex; align-items: center; gap: 3px; padding: 6px 7px; border-radius: 12px; background: #fffdf7; border: 1px solid #e2ddce; min-height: 38px; }
+.gem-icon { position: relative; display: inline-block; flex-shrink: 0; width: 22px; height: 24px; background: #c8d0ca; clip-path: polygon(20% 3%,80% 3%,100% 33%,50% 100%,0 33%); }
+.gem-icon::before { content: ""; position: absolute; inset: 2px; background: #fffdf7; clip-path: inherit; }
+.gem-icon.is-filled { background: var(--gem-color); }
+.gem-icon.is-filled::before { inset: 0; background: linear-gradient(135deg, #ffffff65 0 24%, transparent 25%), linear-gradient(45deg, #00000018 0 30%, transparent 31% 65%, #ffffff46 66%); }
+.gem-icon.is-filled::after { content: ""; position: absolute; inset: 0; background: #ffffff4d; clip-path: polygon(0 33%,100% 33%,68% 36%,50% 100%,32% 36%); }
+.reward-marker { font-size: 1.15rem; line-height: 1; margin-left: 3px; font-weight: 750; }
+.character-button { display: flex; align-items: center; gap: 1px; width: 56px; min-height: 48px; padding: 4px; flex-shrink: 0; }
+#character-icon { font-size: 1.65rem; line-height: 1; }
+.character-chevron { color: #557066; font-size: .95rem; }
+.app.is-dragging .character-button { pointer-events: none; }
+.gem-pop { animation: gem-pop .38s ease-out; }
+@keyframes gem-pop { 0% { transform: scale(.6); } 55% { transform: scale(1.25); } 100% { transform: scale(1); } }
+.green-face { display: inline-block; position: relative; width: 1em; height: 1em; border-radius: 50%; border: .06em solid #23604c; background: #53a779; flex-shrink: 0; }
+.green-face::before { content: ""; position: absolute; left: 18%; top: 24%; width: 64%; height: 28%; background: radial-gradient(circle at 24% 50%, #203f36 0 14%, #f4f8e9 17% 42%, transparent 45%), radial-gradient(circle at 76% 50%, #203f36 0 14%, #f4f8e9 17% 42%, transparent 45%); }
+.green-face::after { content: ""; position: absolute; left: 34%; top: 52%; width: 32%; height: 20%; border-bottom: .06em solid #203f36; border-radius: 0 0 50% 50%; }
+#victory-character { font-size: clamp(2.5rem, 10dvh, 4rem); line-height: 1; }
+#victory-character.green-face { width: 1em; height: 1em; gap: 0; }
+#victory-character.green-face::after { background: none; }
+.win-actions { display: flex; gap: 10px; }
+.win-actions button { flex: 1; width: auto; min-width: 0; }
+.win-actions .reveal-use { display: flex; gap: 6px; }
+#reveal-icon, #keep-icon { font-size: 1.5rem; line-height: 1; }
+.unlock-art { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 0 15px; }
+.unlock-character { font-size: clamp(2.7rem, 12dvh, 5rem); line-height: 1.1; padding: 8px; background: #fff1bc; border-radius: 40%; }
+.unlock-art > span:not(.unlock-character) { font-size: clamp(1rem, 4dvh, 2rem); }
+.win.is-celebrating .unlock-character { animation: reward-pop .5s ease-out both; }
+#characters-dialog { width: min(92vw, 420px); max-height: calc(100dvh - 20px); padding: 0; overflow: auto; border: 1px solid #dfdbcc; border-radius: 24px; color: var(--ink); background: #fffdf7; box-shadow: 0 5px 0 #d7d3c4; touch-action: pan-y; }
+#characters-dialog::backdrop { background: rgba(38, 60, 59, .48); }
+.characters-card { padding: 14px; display: grid; gap: 12px; }
+.characters-heading { display: flex; align-items: center; gap: 10px; }
+.collection-symbol { font-size: 1.6rem; }
+#character-count { flex: 1; font-size: 1.1rem; font-weight: 750; color: #557066; }
+.character-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 9px; }
+.character-tile { aspect-ratio: 1; width: 100%; min-height: 52px; padding: 5px; display: grid; place-items: center; border: 2px solid #e2ddce; border-radius: 14px; }
+.character-tile[aria-pressed="true"] { background: #e3f0dc; border-color: #398667; box-shadow: 0 3px 0 #c5dabc; }
+.character-tile:disabled { background: #eeeee9; color: #9aa49f; box-shadow: none; cursor: default; }
+.character-tile-icon { font-size: clamp(1.7rem, 7vw, 2.7rem); line-height: 1; }
+.character-tile:disabled .character-tile-icon { opacity: .6; font-size: 1.35rem; }
+@media (orientation: portrait) and (max-width: 650px) {
+  .top .brand { display: none; }
+  .top .rewards { margin-right: auto; }
+}
+@media (orientation: portrait) and (max-width: 380px) {
+  .top { padding: 0; gap: 5px; }
+  .rewards { gap: 4px; }
+  .gem-progress { gap: 2px; padding: 5px; }
+  .gem-icon { width: 18px; height: 20px; }
+  .character-button { width: 44px; }
+  #character-icon { font-size: 1.4rem; }
+}
+@media (orientation: landscape) and (min-width: 520px) {
+  .app { grid-template-rows: auto auto minmax(0, 1fr); row-gap: 5px; }
+  .top .rewards { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
+  .board-area { grid-row: 3; }
+  .rewards .character-button { min-height: 44px; }
+  .character-grid { grid-template-columns: repeat(6, minmax(0,1fr)); }
+  #characters-dialog { width: min(90vw, 560px); }
+}
+@media (orientation: landscape) and (max-height: 380px) {
+  .character-grid { gap: 6px; }
+  .character-tile { aspect-ratio: auto; min-height: 48px; }
+  .characters-card { padding: 10px; gap: 8px; }
+  .unlock-art { padding: 3px 0 8px; }
+  .unlock-character { font-size: 2.5rem; padding: 3px; }
+  .win-actions button { min-height: 44px; }
+}
+
+/* Adult settings: scroll only the dialog on shorter screens. */
+.settings-heading { position: sticky; top: 0; z-index: 1; background: #fffdf7; }
+#settings-dialog {
+  max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - max(10px, env(safe-area-inset-bottom)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.settings-options, .preferences-group, .progress-settings { display: grid; gap: 10px; min-width: 0; }
+.progress-settings { border-top: 1px solid #e2ddce; padding-top: 12px; gap: 8px; }
+.progress-settings h3, .reset-confirmation h3 { margin: 0; font-size: 1.05rem; }
+.reset-option {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 64px; padding: 10px 12px; text-align: left; background: #fffdf7;
+  border: 1px solid #e2ddce; border-radius: 12px; color: var(--ink);
+}
+.reset-option span { display: grid; gap: 4px; }
+.reset-option strong { font-size: .95rem; line-height: 1.2; }
+.reset-option small { color: #596f67; font-weight: 500; font-size: .78rem; line-height: 1.35; }
+.reset-option svg { flex-shrink: 0; width: 23px; height: 23px; color: #a44836; }
+.reset-danger strong, .reset-warning { color: #a44836; }
+.reset-confirmation { display: grid; gap: 12px; }
+.reset-confirmation h3 { font-size: 1.2rem; }
+.reset-confirmation p { margin: 0; line-height: 1.45; font-size: .93rem; }
+.reset-warning { font-weight: 750; }
+.reset-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.danger-button { background: #a44836; color: #fff; box-shadow: 0 3px 0 #733321; }
+.reset-status { margin: 0; padding: 8px 10px; border-radius: 9px; background: #e6f1df; color: #286b59; font-size: .82rem; line-height: 1.35; }
+@media (orientation: landscape) and (max-height: 500px) {
+  #settings-dialog { width: min(92vw, 560px); }
+  .settings-card { padding: 12px; gap: 10px; }
+  .preferences-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .setting-switch { min-height: 52px; padding: 8px 10px; gap: 6px; }
+  .setting-switch > svg { width: 24px; height: 24px; }
+  .progress-settings { padding-top: 8px; }
+  .reset-option { min-height: 52px; padding: 7px 10px; }
+}
+
+/* Roomier screens only. Keep the existing compact phone layout untouched.
+   Square portrait cells get the full available width; spend spare vertical
+   space on larger controls, not a stretched or distorted maze. */
+@media (orientation: portrait) and (min-width: 651px) and (min-height: 800px) {
+  .top { gap: 16px; padding: 0 6px; }
+  .top .brand { gap: 10px; }
+  .top .brand img { width: 56px; height: 56px; }
+  .top .gem-progress { min-height: 48px; padding: 8px 10px; }
+  .top .gem-icon { width: 25px; height: 28px; }
+  .top .character-button { width: 64px; min-height: 60px; }
+  #character-icon { font-size: 2rem; }
+  .top .settings-button { width: 56px; min-height: 60px; }
+  .top .score { min-height: 48px; }
+  .toolbar .icon-button { width: 62px; min-height: 62px; }
+  .difficulty, .actions { gap: 9px; }
+  .level-indicator { width: 62px; height: 62px; }
+  .toolbar > .hint-button { width: min(86%, 420px); min-height: 74px; }
+  .toolbar > .hint-button svg { width: 39px; height: 39px; }
+  .board-wrap { padding: 6px; }
+  .win-card { width: min(88%, 340px); padding: 24px; }
+  .win-actions button { min-height: 64px; }
+  #settings-dialog { width: min(90vw, 440px); }
+  #characters-dialog { width: min(90vw, 520px); }
+}
+
+/* A wide AND tall viewport is a tablet-like play surface. Put collection,
+   controls and score in a single balanced row so the landscape board gets
+   back the entire second-row height. Smaller/shorter phones keep v0.15. */
+@media (orientation: landscape) and (min-width: 1024px) and (min-height: 600px) {
+  .app {
+    grid-template-columns: minmax(232px, 1fr) minmax(0, 3fr) minmax(232px, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 12px; row-gap: 8px;
+  }
+  .top .rewards { grid-column: 1; grid-row: 1; justify-self: start; gap: 7px; }
+  .top .score { grid-column: 3; grid-row: 1; justify-self: start; }
+  .top .settings-button { grid-column: 3; grid-row: 1; justify-self: end; }
+  .toolbar {
+    grid-template-columns: minmax(min-content, 1fr) clamp(112px, 12vw, 156px) minmax(min-content, 1fr);
+    gap: 16px;
+  }
+  .toolbar .icon-button { width: 54px; min-height: 54px; }
+  .toolbar > .hint-button { width: 100%; min-height: 54px; }
+  .level-indicator { width: 54px; height: 54px; }
+  .difficulty, .actions { gap: 7px; }
+  .rewards .character-button, .top .settings-button { min-height: 54px; }
+  .gem-progress { min-height: 44px; }
+  .board-area { grid-row: 2; }
+  .win-card { width: min(88%, 340px); padding: 20px; }
+  .win-actions button { min-height: 60px; }
+  #settings-dialog { width: min(90vw, 440px); }
+  #characters-dialog { width: min(90vw, 620px); }
+}
