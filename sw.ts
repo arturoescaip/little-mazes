@@ -1,7 +1,7 @@
 // The worker entry point is registered as a classic service worker.
 const worker: ServiceWorkerGlobalScope = self as typeof self & ServiceWorkerGlobalScope;
 const CACHE_PREFIX = 'little-mazes-' + worker.registration.scope + '-';
-const CACHE_NAME = CACHE_PREFIX + 'v18';
+const CACHE_NAME = CACHE_PREFIX + 'v19';
 const APP_SHELL = [
   './', './index.html', './styles.css', './app.js', './storage.js', './dom.js', './renderer.js', './maze.js', './celebration.js', './hints.js', './explorer.js', './sounds.js', './rewards.js', './layout.js',
   './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png', './assets/victory.mp3'

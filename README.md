@@ -18,7 +18,7 @@ Open Settings → Progress. **Reset collection** removes accumulated gems, unloc
 
 ### Responsive layouts
 
-The compact phone layout is preserved. On roomy portrait screens, the square maze uses the full available width with larger controls. On wide, tall landscape screens, the collection and toolbar share a single row to maximize maze height. Layout rules depend on available screen dimensions, not device detection. Primary viewport checks are 430×932 (phone) and 744×1133 (tablet), their landscape equivalents, and shorter browser-window variants.
+On roomy portrait screens, the square maze uses the full available width with larger controls. In landscape, the collection and toolbar share a single row whenever there is enough safe content width, maximizing maze height even with browser chrome. Newly generated landscape mazes size to the settled playing area; existing mazes retain their exact geometry and progress. Layout rules depend on available screen dimensions, not device detection. Primary viewport checks are 430×932 (phone) and 744×1133 (tablet), their landscape equivalents, and shorter browser-window variants.
 
 ## Development
 

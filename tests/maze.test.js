@@ -197,6 +197,8 @@ test('landscape dimensions scale to the viewport without stretching cells', asyn
     assert.ok(phone.cols > tablet.cols && tablet.cols > square.cols);
     assert.equal(phone.rows,square.rows);
     assert.ok(phone.cols<=40);
+    const short=dimensionsForLevel(level,true,3.4);
+    assert.ok(short.cols>phone.cols);
     const maze=generateMaze(phone.cols,phone.rows,phone.difficulty,seeded(level));
     assert.ok(distances(maze).every(d=>d>=0));
   }
@@ -332,4 +334,17 @@ test('invalid serialized shapes are rejected at the runtime boundary', async () 
     { ...valid, won: 0 },
   ]) assert.equal(restoreGame(snapshot), null);
   assert.deepEqual(snapshotGame(restoreGame(JSON.parse(JSON.stringify(valid)))), valid);
+});
+
+test('wide landscape maze snapshots round-trip at the new bounded sizes', async () => {
+  const { dimensionsForLevel, snapshotGame, restoreGame } = await import('../dist/maze.js');
+  const { cols, rows, difficulty } = dimensionsForLevel(5,true,4.5);
+  assert.equal(cols,64);
+  assert.equal(rows,16);
+  const maze=generateMaze(cols,rows,difficulty,seeded(42));
+  assert.ok(distances(maze).every(d=>d>=0));
+  const snap=snapshotGame(createGame(maze));
+  assert.deepEqual(snapshotGame(restoreGame(snap)),snap);
+  assert.throws(()=>generateMaze(65,16),RangeError);
+  assert.throws(()=>generateMaze(16,41),RangeError);
 });

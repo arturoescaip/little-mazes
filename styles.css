@@ -479,7 +479,7 @@ canvas.is-dragging { outline: 3px solid #53a779; outline-offset: 3px; border-rad
     grid-template-columns: minmax(min-content, 1fr) clamp(112px, 12vw, 156px) minmax(min-content, 1fr);
     gap: 16px;
   }
-  .toolbar .icon-button { width: 54px; min-height: 54px; }
+  .toolbar .icon-button:not(.hint-button) { width: 54px; min-height: 54px; }
   .toolbar > .hint-button { width: 100%; min-height: 54px; }
   .level-indicator { width: 54px; height: 54px; }
   .difficulty, .actions { gap: 7px; }
@@ -490,4 +490,32 @@ canvas.is-dragging { outline: 3px solid #53a779; outline-offset: 3px; border-rad
   .win-actions button { min-height: 60px; }
   #settings-dialog { width: min(90vw, 440px); }
   #characters-dialog { width: min(90vw, 620px); }
+}
+
+/* On short, sufficiently wide landscape screens, the safe content width
+   (not the raw screen width) determines whether all controls can share
+   one row. Keep large touch targets and free the second row for the maze. */
+@media (orientation: landscape) and (min-width: 520px) and (max-height: 599px) {
+  body { container: play-area / inline-size; }
+  @container play-area (min-width: 740px) {
+    .app {
+      grid-template-columns: minmax(184px, 1fr) minmax(0, 2.3fr) minmax(184px, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+      column-gap: 8px;
+    }
+    .top .score { grid-column: 3; justify-self: start; }
+    .top .rewards { grid-column: 1; grid-row: 1; justify-self: start; gap: 5px; }
+    .top .settings-button { grid-column: 3; justify-self: end; }
+    .toolbar {
+      grid-template-columns: minmax(min-content, 1fr) minmax(100px, 1.2fr) minmax(min-content, 1fr);
+      gap: 12px;
+    }
+    .toolbar .icon-button:not(.hint-button) { width: 44px; }
+    .toolbar > .hint-button { width: 100%; }
+    .top .gem-progress { gap: 2px; padding: 5px; }
+    .top .gem-icon { width: 18px; height: 20px; }
+    .top .character-button { width: 48px; }
+    #character-icon { font-size: 1.4rem; }
+    .board-area { grid-row: 2; }
+  }
 }
