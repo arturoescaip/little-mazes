@@ -4,7 +4,7 @@ import { neighbors } from '../maze.js';
 import { hintRoute } from '../hints.js';
 
 test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebration', async () => {
-  let arcs = [], rects = [], goldPath = [], currentPath = [], mazeDraws=0, storageWrites=0;
+  let arcs = [], rects = [], goldPath = [], currentPath = [], mazeDraws=0, storageWrites=0, resizeCallback;
   const ctx = new Proxy({
     clearRect() { mazeDraws++; arcs = []; rects = []; goldPath = []; },
     beginPath() { currentPath = []; },
@@ -57,7 +57,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     setPointerCapture(){}, hasPointerCapture(){return false;}, releasePointerCapture(){},
   });
   Object.defineProperties(canvas, {
-    clientWidth: { get: () => (parseFloat(wrap.style.width) || 414) - (media.matches ? 10 : 14) },
+    clientWidth: { get: () => (parseFloat(wrap.style.width) || 414) - 10 },
     clientHeight: { get: () => canvas.clientWidth / (Number(canvas.style.aspectRatio) || 1) },
   });
   elements['level-bars'].children = Array.from({length:5},()=>new Element());
@@ -76,6 +76,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
   const confettiCtx = new Proxy({}, {get(target,key){return target[key] ?? (()=>{});}});
   Object.assign(elements.confetti,{width:1,height:1,clientWidth:1000,clientHeight:700,getContext:()=>confettiCtx});
   const media = {matches:false, addEventListener(type,fn){this.change=fn;}};
+  const portraitMedia = {get matches(){return !media.matches;}};
   const reducedMotion = {matches:false, addEventListener(type,fn){this.change=fn;}};
   const storage = new Map([['little-mazes.preferences.v1',JSON.stringify({size:5,difficulty:'easy',score:4})]]);
   const vibration = [], saveKey='little-mazes.games.v1';
@@ -83,7 +84,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
   const mocks = {
     document: { getElementById:id=>elements[id], querySelector:()=>app, createElement:()=>new Element(), createDocumentFragment:()=>Object.assign(new Element(),{isFragment:true}), addEventListener:(...args)=>doc.addEventListener(...args), visibilityState:'visible' },
     window: {
-      devicePixelRatio: 1, matchMedia:query=>query.includes('reduced-motion') ? reducedMotion : media, addEventListener:(...args)=>win.addEventListener(...args), getSelection:()=>selection,
+      devicePixelRatio: 1, matchMedia:query=>query.includes('reduced-motion') ? reducedMotion : query.includes('portrait') ? portraitMedia : media, addEventListener:(...args)=>win.addEventListener(...args), getSelection:()=>selection,
       getComputedStyle:()=>({paddingLeft:'5px',paddingRight:'5px',paddingTop:'5px',paddingBottom:'5px'}),
     },
     requestAnimationFrame:requestFrame, cancelAnimationFrame:cancelFrame,
@@ -91,7 +92,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     setInterval:fn=>{intervals.set(++intervalId,fn);return intervalId;},
     clearInterval:id=>intervals.delete(id),
     localStorage: { getItem:key=>storage.get(key), setItem:(key,value)=>{storageWrites++; storage.set(key,value);} },
-    ResizeObserver: class { observe(){} },
+    ResizeObserver: class { constructor(fn){resizeCallback=fn;} observe(){} },
     navigator: { vibrate:pattern=>vibration.push(pattern) },
   };
   const previous = Object.fromEntries(Object.keys(mocks).map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
@@ -122,10 +123,42 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     assert.equal(hint.classList.contains('is-suggested'),false,'untouched maze never prompts');
     assert.equal(intervals.size,0);
     const initial=saved('portrait:1');
+    // The portrait board fits both width-limited tall phones and short
+    // viewports, retaining square cells and the exact existing maze.
+    area.clientWidth=410; area.clientHeight=630; resizeCallback();
+    assert.equal(wrap.style.width,'410px');
+    assert.equal(canvas.clientWidth,canvas.clientHeight);
+    area.clientHeight=290; resizeCallback();
+    assert.equal(wrap.style.width,'290px');
+    assert.equal(canvas.clientWidth,canvas.clientHeight);
+    assert.deepEqual(saved('portrait:1'),initial);
+    area.clientWidth=414; area.clientHeight=414; resizeCallback();
     dispatch('pointerdown',finger(.5,.5,5,5));
     assert.ok(arcs.some(a=>a.r===.45),'held explorer shows halo immediately');
     assert.equal(canvas.dragging,true);
     assert.deepEqual(vibration,[12]);
+    assert.equal(app.dragging,true);
+    // A hint is the one exception to the secondary touch lock. Activate
+    // on pointerup even if the secondary touch never produces a click.
+    dispatch('pointerdown',{pointerId:21,pointerType:'touch'},hint);
+    dispatch('pointerup',{pointerId:21,pointerType:'touch'},hint);
+    assert.equal(hint.attrs['aria-pressed'],'true');
+    assert.ok(goldPath.length>=2);
+    assert.equal(app.dragging,true);
+    assert.ok(arcs.some(a=>a.r===.27 && a.x===.5 && a.y===.5),'hint does not move the explorer');
+    assert.equal(dispatch('click',{detail:1,pointerId:21,pointerType:'touch'},hint).stopped,true,'compatibility click cannot toggle hint twice');
+    dispatch('pointerdown',{pointerId:22,pointerType:'touch'},hint);
+    dispatch('pointercancel',{pointerId:22,pointerType:'touch'},hint);
+    assert.equal(hint.attrs['aria-pressed'],'true','cancelled hint tap does nothing');
+    dispatch('pointerdown',{pointerId:23,pointerType:'touch'},hint);
+    dispatch('pointerup',{pointerId:23,pointerType:'touch'},canvas);
+    assert.equal(hint.attrs['aria-pressed'],'true','release away from hint does nothing');
+    // Multiple simultaneous hint contacts still toggle just once.
+    dispatch('pointerdown',{pointerId:24,pointerType:'touch'},hint);
+    dispatch('pointerdown',{pointerId:25,pointerType:'touch'},hint);
+    dispatch('pointerup',{pointerId:24,pointerType:'touch'},hint);
+    dispatch('pointerup',{pointerId:25,pointerType:'touch'},hint);
+    assert.equal(hint.attrs['aria-pressed'],'false');
     assert.equal(app.dragging,true);
     // A second finger on the toolbar cannot take ownership or change level.
     const extraDown=dispatch('pointerdown',{...finger(.5,.5,5,5),pointerId:2},elements['level-up']);
@@ -156,7 +189,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     assert.equal(goldPath.length,0,'suggestion alone never reveals the route');
     dispatch('pointerdown',{pointerId:20,pointerType:'touch'},hint);
     dispatch('pointerup',{pointerId:20,pointerType:'touch'},hint);
-    assert.equal(dispatch('click',{detail:1,pointerId:20,pointerType:'touch'},hint).stopped,false);
+    assert.equal(dispatch('click',{detail:1,pointerId:20,pointerType:'touch'},hint).stopped,true,'hint was already activated on pointerup');
     assert.equal(hint.attrs['aria-pressed'],'true');
     assert.equal(hint.classList.contains('is-suggested'),false);
     assert.ok(goldPath.length>=2 && goldPath.length<=5);
@@ -165,6 +198,20 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     hint.fire('click');
     assert.equal(goldPath.length,0);
     assert.equal(hint.attrs['aria-pressed'],'false');
+
+    dispatch('pointerdown',finger(.62,.56,5,5));
+    dispatch('pointerdown',{pointerId:26,pointerType:'touch'},hint);
+    dispatch('pointerup',finger(.62,.56,5,5));
+    assert.equal(app.dragging,false);
+    dispatch('pointerup',{pointerId:26,pointerType:'touch'},hint);
+    assert.equal(hint.attrs['aria-pressed'],'true','hint also works if the explorer finger lifts first');
+    assert.equal(dispatch('click',{detail:1,pointerId:26,pointerType:'touch'},hint).stopped,true);
+    hint.fire('click');
+    hint.getBoundingClientRect=()=>({left:100,right:300,top:500,bottom:560});
+    dispatch('pointerdown',{pointerId:27,pointerType:'touch',clientX:200,clientY:530},hint);
+    dispatch('pointerup',{pointerId:27,pointerType:'touch',clientX:200,clientY:400},hint);
+    assert.equal(hint.attrs['aria-pressed'],'false','implicit capture does not make off-button release a tap');
+    delete hint.getBoundingClientRect;
 
     // A normal toolbar touch still works when there is no active drag.
     const up=elements['level-up'];

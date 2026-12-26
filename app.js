@@ -7,6 +7,7 @@ const canvas = $('maze'), ctx = canvas.getContext('2d');
 const boardArea = $('board-area'), boardWrap = $('board-wrap');
 const app = document.querySelector('.app');
 const landscape = window.matchMedia('(orientation: landscape) and (min-width: 520px)');
+const portrait = window.matchMedia('(orientation: portrait)');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const confetti = $('confetti'), win = $('win'), scoreBadge = $('score-badge');
 let cancelConfetti = null;
@@ -132,7 +133,7 @@ function noteHintAttempt() {
 }
 
 function toggleHint() {
-  if (pointer !== null || game.won || !coach) return;
+  if (game.won || !coach) return;
   hintPath = hintPath.length ? [] : coach.route(game.player);
   resetHintTracking();
   updateHintButton();
@@ -143,6 +144,7 @@ let ownerType = null;
 const contacts = new Set();
 const ignoredContacts = new Set();
 const buttonPresses = new Map();
+const hintPresses = new Set();
 let pendingClick = null, contactEpoch = 0;
 const capture = { capture: true, passive: false };
 
@@ -172,10 +174,10 @@ function fitBoard() {
   if (!game) return;
   const ratio = game.maze.cols / game.maze.rows;
   canvas.style.aspectRatio = String(ratio);
-  // The landscape board area is the entire remaining grid row. Fit square
-  // cells inside it without pushing the toolbar or footer off screen.
+  // Both full-height layouts reserve a grid row for the board. Fit square
+  // cells inside it without pushing the toolbar, hint or footer off screen.
   let width = '';
-  if (landscape.matches && boardArea.clientWidth && boardArea.clientHeight) {
+  if ((landscape.matches || portrait.matches) && boardArea.clientWidth && boardArea.clientHeight) {
     const computed = window.getComputedStyle(boardWrap);
     const px = parseFloat(computed.paddingLeft) + parseFloat(computed.paddingRight);
     const py = parseFloat(computed.paddingTop) + parseFloat(computed.paddingBottom);
@@ -195,6 +197,9 @@ function syncLevel() {
 
 function openMaze(mode = 'resume') {
   stopCelebration();
+  // A contact on a previous maze cannot activate a hint on the new one.
+  for (const id of hintPresses) ignoredContacts.add(id);
+  hintPresses.clear();
   // Each level and orientation has its own game. Changing controls only
   // swaps references; restarting or shuffling replaces just the active one.
   const oldPointer = pointer;
@@ -393,9 +398,9 @@ function startDrag(event) {
     x: game.position.x - p.x, y: game.position.y - p.y,
   };
   pointer = event.pointerId; finger = p; ownerType = event.pointerType;
-  // A child may already be resting another finger on the screen. Invalidate
-  // every other live contact and any partially pressed toolbar button.
-  for (const id of contacts) if (id !== pointer) ignoredContacts.add(id);
+  // Invalidate other contacts and partially pressed destructive controls.
+  // A deliberately pressed hint is harmless and can finish independently.
+  for (const id of contacts) if (id !== pointer && !hintPresses.has(id)) ignoredContacts.add(id);
   buttonPresses.clear(); pendingClick = null;
   clearSelection();
   try { canvas.setPointerCapture(pointer); } catch { /* Document listeners are the fallback. */ }
@@ -435,28 +440,39 @@ function releaseOwner(id) {
 }
 
 // Track all contacts at the document level. A secondary touch cannot change
-// the owner, move the explorer, release the owner, or arm a toolbar button.
+// the owner, move or release the explorer, or arm any button except Hint.
 document.addEventListener('pointerdown', event => {
   contactEpoch++;
   const id = event.pointerId;
   // A pointer id may be reused by the browser after a previous touch ends.
   ignoredContacts.delete(id);
+  hintPresses.delete(id);
   // A fresh down for the same id means the prior touch ended without a
   // usable termination event. Release the stale drag and allow re-grabbing.
   if (pointer === id && event.pointerType !== 'mouse') releaseOwner(id);
   contacts.add(id);
   pendingClick = null;
+  const button = event.target?.closest?.('button');
+  // Hints cannot reset or alter the maze. Arm one independent tap, even
+  // with an explorer drag in progress. Use pointerup directly: Safari
+  // need not synthesize a click for a non-primary touch.
+  if (button === hintButton && !hintButton.disabled &&
+      (event.pointerType !== 'mouse' || event.button === 0)) {
+    if (hintPresses.size === 0) hintPresses.add(id);
+    else ignoredContacts.add(id);
+    block(event);
+    return;
+  }
   if (pointer !== null && pointer !== id) {
     ignoredContacts.add(id);
     block(event);
     return;
   }
-  const button = event.target?.closest?.('button');
-  if (button && pointer === null && !button.disabled) buttonPresses.set(id, button);
+  if (button && pointer === null && !button.disabled && button !== hintButton) buttonPresses.set(id, button);
 }, capture);
 
 document.addEventListener('pointermove', event => {
-  if (ignoredContacts.has(event.pointerId)) { block(event); return; }
+  if (ignoredContacts.has(event.pointerId) || hintPresses.has(event.pointerId)) { block(event); return; }
   if (pointer !== event.pointerId) return;
   prevent(event);
   if (event.pointerType === 'mouse' && event.buttons === 0) {
@@ -467,15 +483,35 @@ document.addEventListener('pointermove', event => {
   drag(event);
 }, capture);
 
+function releasedOnHint(event) {
+  // Touch pointers may be implicitly captured by the original button even
+  // when their release is elsewhere. Allow a little edge tolerance, but
+  // don't trigger a hint for a drag that left the button.
+  const rect = hintButton.getBoundingClientRect?.();
+  if (rect && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+    const slop = event.pointerType === 'touch' ? 10 : 0;
+    return event.clientX >= rect.left - slop && event.clientX <= rect.right + slop &&
+      event.clientY >= rect.top - slop && event.clientY <= rect.bottom + slop;
+  }
+  return event.target?.closest?.('button') === hintButton;
+}
+
 function endContact(event, cancelled) {
   const id = event.pointerId;
   contacts.delete(id);
+  const pressedHint = hintPresses.delete(id);
   const pressedButton = buttonPresses.get(id);
   buttonPresses.delete(id);
   if (ignoredContacts.delete(id)) {
     // Suppress compatibility clicks even when the owner was lifted first.
     pendingClick = null;
     block(event);
+    return;
+  }
+  if (pressedHint) {
+    pendingClick = null;
+    block(event);
+    if (!cancelled && !hintButton.disabled && releasedOnHint(event)) toggleHint();
     return;
   }
   if (pointer === id) {
@@ -532,14 +568,14 @@ function recoverTouchEnd(event) {
       pendingClick = null;
     }
     if (pointer === null) {
-      contacts.clear(); ignoredContacts.clear(); buttonPresses.clear();
+      contacts.clear(); ignoredContacts.clear(); buttonPresses.clear(); hintPresses.clear();
     }
   }, 0);
 }
 document.addEventListener('touchend', recoverTouchEnd, capture);
 document.addEventListener('touchcancel', recoverTouchEnd, capture);
 function resetInput() {
-  contacts.clear(); ignoredContacts.clear(); buttonPresses.clear(); pendingClick = null;
+  contacts.clear(); ignoredContacts.clear(); buttonPresses.clear(); hintPresses.clear(); pendingClick = null;
   if (pointer !== null) releaseOwner(pointer);
   else saveGames();
   clearSelection();
@@ -580,7 +616,7 @@ openMaze();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.11';
+  connection.textContent = 'Ready for offline play · v0.12';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {

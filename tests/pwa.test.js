@@ -60,7 +60,8 @@ test('manifest paths and service worker cache support repository subpaths and of
   const styles = String(await offlineFetch('./styles.css', 'cors'));
   assert.match(styles, /\.confetti\s*\{[^}]*pointer-events:\s*none/);
   assert.match(styles, /\.toolbar > \.hint-button\s*\{[^}]*grid-column: 2[^}]*width: 100%/);
-  assert.match(styles, /\.toolbar > \.hint-button\s*\{[^}]*grid-column: 1 \/ -1[^}]*grid-row: 2[^}]*width: min\(70%, 200px\)/);
+  assert.match(styles, /\.toolbar > \.hint-button\s*\{[^}]*grid-column: 1;[^}]*grid-row: 3;[^}]*width: min\(82%, 320px\)/);
+  assert.match(styles, /\.app\.is-dragging \.toolbar > \.hint-button\s*\{\s*pointer-events: auto/);
   for (const path of ['./styles.css', './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png']) {
     assert.ok((await offlineFetch(path, 'cors')).length > 0);
   }

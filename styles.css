@@ -30,6 +30,8 @@ h1 { font-size: clamp(1.5rem, 4.5vw, 2.1rem); letter-spacing: -.055em; line-heig
 .secondary { color: var(--ink); background: #fffdf7; box-shadow: 0 3px 0 #e2ddce; border: 1px solid #e2ddce; }
 .game { background: #fffdf7; padding: 16px; border: 1px solid #e2ddce; border-radius: 25px; box-shadow: 0 5px 0 #ebe4d4; display: flex; flex-direction: column; gap: 13px; }
 .app.is-dragging .toolbar, .app.is-dragging .win-card button { pointer-events: none; }
+/* The hint is the only safe control a second finger can press during a drag. */
+.app.is-dragging .toolbar > .hint-button { pointer-events: auto; }
 /* The frequently used hint gets a separate, centered touch target. On
    roomy screens balance the two outer tracks, despite their unequal groups. */
 .toolbar {
@@ -208,4 +210,73 @@ footer { text-align: center; font-size: .76rem; color: #64776c; }
     gap: 12px;
   }
   .icon-button { width: 44px; }
+}
+
+/* Portrait has its own full-height game layout. The square board and large
+   hint take priority; the title and secondary actions stay out of the way.
+   Keep this block portrait-only so landscape geometry is unchanged. */
+@media (orientation: portrait) {
+  body {
+    --portrait-top: max(10px, env(safe-area-inset-top));
+    --portrait-bottom: max(10px, env(safe-area-inset-bottom));
+    --portrait-left: max(10px, env(safe-area-inset-left));
+    --portrait-right: max(10px, env(safe-area-inset-right));
+    padding: var(--portrait-top) var(--portrait-right) var(--portrait-bottom) var(--portrait-left);
+  }
+  .app {
+    width: 100%;
+    max-width: 1000px;
+    height: calc(100dvh - var(--portrait-top) - var(--portrait-bottom));
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    align-items: stretch;
+    gap: clamp(10px, 1.6dvh, 18px);
+  }
+  .top { padding: 0 4px; min-width: 0; }
+  .brand { gap: 9px; min-width: 0; }
+  .brand img { width: clamp(40px, 7vw, 52px); height: clamp(40px, 7vw, 52px); border-radius: 12px; }
+  h1 { font-size: clamp(1.3rem, 5.5vw, 1.9rem); }
+  .score { flex-shrink: 0; padding: 7px 11px; border-radius: 13px; }
+  .score > span { font-size: 1.5rem; }
+  .score strong { font-size: 1.2rem; }
+  .game {
+    min-width: 0;
+    min-height: 0;
+    background: none;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: clamp(10px, 1.5dvh, 16px);
+    align-items: center;
+  }
+  .toolbar { display: contents; }
+  .toolbar > .difficulty { grid-column: 1; grid-row: 1; justify-self: start; margin-left: 4px; }
+  .toolbar > .actions { grid-column: 1; grid-row: 1; justify-self: end; margin-right: 4px; }
+  .icon-button { width: 48px; min-height: 48px; }
+  .level-indicator { height: 48px; min-width: 48px; }
+  .board-area { grid-column: 1; grid-row: 2; height: 100%; }
+  .board-wrap { width: 100%; max-width: 100%; margin: 0; padding: 5px; border-radius: 10px; }
+  .toolbar > .hint-button {
+    grid-column: 1;
+    grid-row: 3;
+    justify-self: center;
+    width: min(82%, 320px);
+    min-height: 58px;
+    border-radius: 16px;
+  }
+  .hint-button svg { width: 32px; height: 32px; }
+  .hint { display: none; }
+  .app.is-dragging .toolbar > * { pointer-events: none; }
+  footer { font-size: .7rem; padding-bottom: 2px; }
+  .win { inset: 5px; }
+}
+
+@media (orientation: portrait) and (max-height: 650px) {
+  .app, .game { gap: 8px; }
+  .toolbar > .hint-button { min-height: 52px; }
 }
