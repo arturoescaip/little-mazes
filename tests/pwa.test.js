@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
-const root = new URL('../', import.meta.url);
+const root = new URL('../dist/', import.meta.url);
 const scope = 'https://example.test/little-mazes/';
 
 test('manifest paths and service worker cache support repository subpaths and offline navigation', async () => {
@@ -58,7 +58,7 @@ test('manifest paths and service worker cache support repository subpaths and of
   assert.match(String(await offlineFetch('./celebration.js', 'cors')), /playConfetti/);
   assert.match(String(await offlineFetch('./hints.js', 'cors')), /HintCoach/);
   assert.match(html, /id="settings-dialog"/);
-  const { version } = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
+  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   const release = 'v' + version.split('.').slice(0,2).join('.');
   assert.ok(html.includes('<span class="version-label" aria-hidden="true">'+ release +'</span>'));
   assert.ok(html.includes('Preparing offline play… · '+release));

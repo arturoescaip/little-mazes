@@ -5,14 +5,14 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { neighbors } from '../maze.js';
+import { neighbors } from '../dist/maze.js';
 
 const require = createRequire(import.meta.url);
 let playwright;
 try { playwright = require('playwright'); }
 catch { throw new Error('Browser layout checks require Playwright. See README.'); }
 const engine = process.env.BROWSER || 'webkit';
-const root = fileURLToPath(new URL('../', import.meta.url));
+const root = fileURLToPath(new URL('../dist/', import.meta.url));
 const mime = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.mp3':'audio/mpeg','.webmanifest':'application/manifest+json'};
 const server = createServer(async (req,res) => {
   try {

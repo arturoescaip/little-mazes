@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateMaze, createGame, moveToward, distances, neighbors } from '../maze.js';
-import { GEM_COLORS, CHARACTERS, placeGems, restoreGems, collectGem, restoreCollection, nextGoal, awardGem } from '../rewards.js';
+import { generateMaze, createGame, moveToward, distances, neighbors } from '../dist/maze.js';
+import { GEM_COLORS, CHARACTERS, placeGems, restoreGems, collectGem, restoreCollection, nextGoal, awardGem } from '../dist/rewards.js';
 
 test('random gems are reachable, distinct, avoid endpoints, and reward both route and exploration', () => {
   const colors = new Set();
@@ -68,4 +68,21 @@ test('legacy saves gain gems without changing the maze or putting gems on alread
   assert.ok(restored.every(g=>!game.trail.includes(g.cell)));
   assert.deepEqual(restoreGems(game,[]),[]);
   assert.deepEqual(restoreGems(game,[{cell:game.maze.goal,color:'pink'},{cell:-1,color:'pink'},{cell:3,color:'invalid'}]),[]);
+});
+
+test('untrusted collection data is validated without losing known progress', () => {
+  assert.deepEqual(restoreCollection(null), restoreCollection());
+  assert.deepEqual(restoreCollection('invalid'), restoreCollection());
+  const collection = restoreCollection({
+    unlocked: ['fox', 'cat', 'cat', {}, 'unknown'],
+    pending: ['fox', 'cat', 'cat', 'unknown'], selected: 'unknown',
+    pendingGems: { cat: ['pink', 'unknown', 'ruby', null] },
+    total: '4', progress: ['pink', {}, 'gold'],
+  });
+  assert.deepEqual(collection.unlocked, ['explorer', 'fox', 'dog', 'cat']);
+  assert.deepEqual(collection.pending, ['cat']);
+  assert.deepEqual(collection.pendingGems, { cat: ['pink', 'ruby'] });
+  assert.deepEqual(collection.progress, ['pink', 'gold']);
+  assert.equal(collection.selected, 'explorer');
+  assert.equal(collection.total, 0);
 });

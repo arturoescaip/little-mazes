@@ -1,10 +1,11 @@
 import { distances, neighbors } from './maze.js';
+import type { Maze } from './maze.js';
 
 export const HINT_STEPS = 4;
 
 // The maze is a tree, so decreasing distance to the goal always identifies
 // the unique correct next passage, including when backing out of a dead end.
-export function hintRoute(maze, player, steps = HINT_STEPS, goalDistances = distances(maze, maze.goal)) {
+export function hintRoute(maze: Maze, player: number, steps = HINT_STEPS, goalDistances = distances(maze, maze.goal)) {
   if (!Number.isInteger(player) || player < 0 || player >= goalDistances.length ||
       player === maze.goal || goalDistances[player] < 0) return [];
   const path = [player];
@@ -21,13 +22,26 @@ export function hintRoute(maze, player, steps = HINT_STEPS, goalDistances = dist
 // Track only this attempt, locally in memory; a newly opened maze is quiet
 // until the player actually tries to move.
 export class HintCoach {
-  constructor(maze, player) {
+  private readonly maze: Maze;
+  private readonly goalDistances: number[];
+  private player = 0;
+  private best = 0;
+  private started = false;
+  private suggested = false;
+  private stepsWithoutBest = 0;
+  private attemptsInCell = 0;
+  private lastBestAt = 0;
+  private lastCloserAt = 0;
+  private lastCellAt = 0;
+  private lastAttemptAt = 0;
+
+  constructor(maze: Maze, player: number) {
     this.maze = maze;
     this.goalDistances = distances(maze, maze.goal);
     this.reset(player);
   }
 
-  reset(player) {
+  reset(player: number) {
     this.player = player;
     this.best = this.goalDistances[player];
     this.started = false;
@@ -37,7 +51,7 @@ export class HintCoach {
     this.lastBestAt = this.lastCloserAt = this.lastCellAt = this.lastAttemptAt = 0;
   }
 
-  noteAttempt(player, now) {
+  noteAttempt(player: number, now: number) {
     const distance = this.goalDistances[player];
     if (!this.started) {
       this.started = true;
@@ -61,7 +75,7 @@ export class HintCoach {
     this.lastAttemptAt = now;
   }
 
-  shouldSuggest(now) {
+  shouldSuggest(now: number) {
     if (!this.started || this.player === this.maze.goal) return false;
     const blocked = this.attemptsInCell >= 3 && now - this.lastCellAt >= 6500 && now - this.lastAttemptAt <= 2000;
     const wandering = this.stepsWithoutBest >= 5 && now - this.lastBestAt >= 12000;
@@ -70,7 +84,7 @@ export class HintCoach {
     return this.suggested;
   }
 
-  route(player) {
+  route(player: number) {
     return hintRoute(this.maze, player, HINT_STEPS, this.goalDistances);
   }
 }

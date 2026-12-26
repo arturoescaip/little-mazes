@@ -22,9 +22,10 @@ The compact phone layout is preserved. On roomy portrait screens, the square maz
 
 ## Development
 
-There are no third-party dependencies. Use Node.js 20+ and Python 3.
+The browser app has no third-party runtime dependencies. Use Node.js 22+ and Python 3. TypeScript is a development dependency, installed from the lockfile.
 
 ```sh
+npm ci
 npm test
 npm start
 ```
@@ -39,11 +40,17 @@ npm run test:layout
 
 The optional suite uses an isolated local server and fresh browser contexts, checks controls, overlays, both reset flows, and offline reload at eight representative viewport sizes. Set `BROWSER=chromium` for Chromium. Emulation is not a substitute for a physical iOS device check.
 
-Open http://localhost:8000. The service worker runs on localhost or HTTPS. For changes to cached assets, increment the cache version inside `sw.js`; reload the app after the new worker has downloaded its cache to load the updated version.
+Open http://localhost:8000. The build compiles TypeScript and copies the existing JavaScript and static assets to the ignored `dist/` directory. `npm run typecheck` checks migrated TypeScript modules without emitting files, and `npm test` checks the built application. The service worker runs on localhost or HTTPS. For changes to cached assets, increment the cache version inside `sw.js`; reload the app after the new worker has downloaded its cache to load the updated version.
 
 ## Deploy to GitHub Pages
 
-In the repository's **Settings → Pages**, choose **Deploy from a branch**, select **main** and **/ (root)**, and save. The static app needs no build step. Future changes to the publishing branch trigger new deployments. All app URLs are relative, so the app works when hosted under a repository subpath.
+Before merging the TypeScript migration, in the repository's **Settings → Pages**, change the source to **GitHub Actions**. The checked-in workflow runs tests on pull requests and builds and deploys the `dist/` artifact on pushes to main after all checks pass. No generated files need to be committed. The existing URL and storage keys are unchanged. All app URLs are relative, so the app works under a repository subpath.
+
+### TypeScript migration
+
+This is the first incremental migration: the seven reusable modules are strictly typed; the browser UI controller (`app.js`) and service worker (`sw.js`) are still JavaScript, built alongside the typed modules. Existing Node-based tests run against the generated JavaScript. The plain TypeScript compiler is sufficient for the existing unbundled PWA; consider Vite and Vitest if a later phase needs their features, rather than changing the build and test runner solely for migration.
+
+Prefer modules and pure functions for calculations, explicit dependencies (e.g. injected randomness or frame scheduling), readonly value contracts, discriminated unions where useful, and composition. Retain classes only when they encapsulate meaningful state or lifecycle; avoid inheritance and unnecessary abstractions. Validate browser storage at runtime: types alone do not validate serialized data. Do not change save formats or cached asset URLs as part of a type-only refactor.
 
 ## Install and verify offline on iPad
 
@@ -56,13 +63,13 @@ A first online launch is required. If iPadOS clears website data (such as due to
 
 ## Project layout
 
-- `maze.js`: generation, solvability helpers, movement and pointer collision logic.
+- `maze.ts`: generation, solvability helpers, movement and pointer collision logic.
 - `app.js`: rendering, player input, settings and local state.
-- `layout.js`: pure board-fit geometry shared across device sizes.
-- `rewards.js`: randomized gem placement, collection state and unique explorer unlocks.
-- `hints.js`: limited route hints and local, attempt-based suggestion logic.
-- `explorer.js`, `sounds.js`: short explorer poses and local sound effects.
-- `celebration.js`: frame-synchronized confetti with a bounded canvas buffer.
+- `layout.ts`: pure board-fit geometry shared across device sizes.
+- `rewards.ts`: randomized gem placement, collection state and unique explorer unlocks.
+- `hints.ts`: limited route hints and local, attempt-based suggestion logic.
+- `explorer.ts`, `sounds.ts`: short explorer poses and local sound effects.
+- `celebration.ts`: frame-synchronized confetti with a bounded canvas buffer.
 - `index.html`, `styles.css`: responsive UI.
 - `sw.js`, `manifest.webmanifest`, `assets/`: install and offline functionality.
 - `tests/`: automated game logic tests.

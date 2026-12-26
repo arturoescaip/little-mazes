@@ -11,25 +11,32 @@ const STAR = Array.from({length:10}, (_, i) => {
 
 // One capped backing buffer, at most one pixel per CSS pixel. On a Retina
 // display this avoids allocating and clearing a full device-resolution layer.
-export function confettiBufferSize(width, height) {
+export function confettiBufferSize(width: number, height: number) {
   const scale = Math.min(1, Math.sqrt(MAX_PIXELS / (width * height)));
   return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
 }
 
-export function playConfetti(canvas, onFinish, {
+interface ConfettiOptions {
+  requestFrame?: (callback: FrameRequestCallback) => number;
+  cancelFrame?: (id: number) => void;
+  random?: () => number;
+}
+
+export function playConfetti(canvas: HTMLCanvasElement, onFinish?: () => void, {
   requestFrame = callback => requestAnimationFrame(callback),
   cancelFrame = id => cancelAnimationFrame(id),
   random = Math.random,
-} = {}) {
-  const ctx = canvas.getContext?.('2d');
-  if (!ctx) return null;
+} : ConfettiOptions = {}) {
+  const context = canvas.getContext?.('2d');
+  if (!context) return null;
+  const ctx: CanvasRenderingContext2D = context;
   canvas.hidden = false;
   const width = canvas.clientWidth, height = canvas.clientHeight;
   if (width <= 0 || height <= 0) { canvas.hidden = true; return null; }
   const buffer = confettiBufferSize(width, height);
   canvas.width = buffer.width; canvas.height = buffer.height;
   const sx = buffer.width / width, sy = buffer.height / height;
-  const between = (min, max) => min + random() * (max - min);
+  const between = (min: number, max: number) => min + random() * (max - min);
   const particles = Array.from({length:PARTICLE_COUNT}, (_, i) => {
     const burst = i >= RAIN_COUNT, side = i % 2 === 0 ? 1 : -1;
     return {
@@ -46,7 +53,7 @@ export function playConfetti(canvas, onFinish, {
     };
   });
 
-  let frame = null, start = null, lastPaint = null, stopped = false;
+  let frame: number | null = null, start: number | null = null, lastPaint: number | null = null, stopped = false;
   function stop() {
     if (stopped) return;
     stopped = true;
@@ -56,7 +63,7 @@ export function playConfetti(canvas, onFinish, {
     // Release the full-screen backing buffer when idle.
     canvas.width = canvas.height = 1;
   }
-  function paint(timestamp) {
+  function paint(timestamp: number) {
     frame = null;
     if (stopped) return;
     if (start === null) start = timestamp;

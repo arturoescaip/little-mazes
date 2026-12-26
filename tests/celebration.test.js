@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { confettiBufferSize, playConfetti } from '../celebration.js';
+import { confettiBufferSize, playConfetti } from '../dist/celebration.js';
 
 function simulation(width=1200,height=820) {
   const frames = new Map(), paints = [], transforms = [];

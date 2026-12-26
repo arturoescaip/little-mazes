@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { neighbors } from '../maze.js';
-import { hintRoute } from '../hints.js';
+import { neighbors } from '../dist/maze.js';
+import { hintRoute } from '../dist/hints.js';
 
 test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebration', async () => {
   let arcs = [], rects = [], goldPath = [], currentPath = [], mazeDraws=0, storageWrites=0, resizeCallback;
@@ -109,7 +109,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     return {pointerId:1,pointerType:'touch',button:0,clientX:ox+x*unit,clientY:oy+y*unit,preventDefault(){}};
   };
   try {
-    await import('../app.js');
+    await import('../dist/app.js');
     assert.equal(elements['level-number'].textContent,1);
     assert.equal(elements['level-down'].disabled,true);
     assert.equal(elements.score.textContent,4);
@@ -320,7 +320,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     // Reload from local storage, without losing the active maze.
     win.fire('pagehide');
     assert.equal(intervals.size,0);
-    await import('../app.js?reload');
+    await import('../dist/app.js?reload');
     assert.equal(sound.attrs['aria-checked'],'false','saved sound preference survives reload');
     assert.equal(animate.attrs['aria-checked'],'false','saved animation preference survives reload');
     gear.fire('click'); animate.fire('click');
@@ -480,7 +480,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     active.gems=[{cell:gemCell,color:'pink'}];
     all._collection={unlocked:['explorer','fox','dog'],pending:[],selected:'explorer',total:2,progress:['ruby','sapphire']};
     storage.set(saveKey,JSON.stringify(all));
-    await import('../app.js?rewards-test');
+    await import('../dist/app.js?rewards-test');
     const rewardState=()=>JSON.parse(storage.get(saveKey))._collection;
     const gemPoint=finger(gemCell%active.maze.cols+.5,Math.floor(gemCell/active.maze.cols)+.5,active.maze.cols,active.maze.rows);
     dispatch('pointerdown',finger(.5,.5,active.maze.cols,active.maze.rows));
@@ -511,7 +511,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     assert.equal(rewardState().unlocked.length,4);
     assert.equal(elements['gem-progress'].children.length,6,'subsequent rewards require five gems');
     const persisted=rewardState();
-    await import('../app.js?rewards-reload-test');
+    await import('../dist/app.js?rewards-reload-test');
     assert.deepEqual(rewardState(),persisted);
     elements['character-button'].fire('click');
     assert.equal(elements['character-grid'].children.filter(button=>!button.disabled).length,4);
@@ -529,7 +529,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     beforeReset._collection.progress=['pink','amethyst'];
     beforeReset._collection.total=12;
     storage.set(saveKey,JSON.stringify(beforeReset));
-    await import('../app.js?reset-test');
+    await import('../dist/app.js?reset-test');
     const gear2=elements['settings-button'], settings2=elements['settings-dialog'];
     const collectionReset=elements['reset-collection'], allReset=elements['reset-progress'];
     const confirm=elements['reset-confirm'], cancel=elements['reset-cancel'];
@@ -583,7 +583,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     assert.equal(elements['reset-status'].textContent,'Collection reset.');
     assert.equal(elements['gem-progress'].children.length,4,'three-gem first reward is restored');
     elements['settings-close'].fire('click');
-    await import('../app.js?collection-reset-reload');
+    await import('../dist/app.js?collection-reset-reload');
     assert.equal(rewardState().total,0,'collection reset survives a new app session');
     assert.deepEqual(rewardState().unlocked,['explorer','fox','dog']);
 
@@ -603,7 +603,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     assert.equal(elements['level-number'].textContent,1);
     assert.equal(elements['reset-status'].textContent,'All game progress reset.');
     elements['settings-close'].fire('click');
-    await import('../app.js?full-reset-reload');
+    await import('../dist/app.js?full-reset-reload');
     assert.equal(elements.score.textContent,0);
     assert.equal(rewardState().total,0);
     media.matches=false;area.clientWidth=724;area.clientHeight=850;media.change();

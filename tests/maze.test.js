@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DIRECTIONS, DIFFICULTIES, generateMaze, neighbors, distances, createGame, moveTo, moveBy, moveToward, canOccupy, routeMetrics, LEVELS, cellAt } from '../maze.js';
+import { DIRECTIONS, DIFFICULTIES, generateMaze, neighbors, distances, createGame, moveTo, moveBy, moveToward, canOccupy, routeMetrics, LEVELS, cellAt } from '../dist/maze.js';
 
 function seeded(seed) {
   return () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
@@ -188,7 +188,7 @@ test('drag moving left to an exact cell boundary does not enter early', () => {
 });
 
 test('landscape dimensions scale to the viewport without stretching cells', async () => {
-  const { dimensionsForLevel } = await import('../maze.js');
+  const { dimensionsForLevel } = await import('../dist/maze.js');
   for(let level=1;level<=5;level++) {
     const square=dimensionsForLevel(level,false,2.6);
     const phone=dimensionsForLevel(level,true,2.45);
@@ -203,7 +203,7 @@ test('landscape dimensions scale to the viewport without stretching cells', asyn
 });
 
 test('game snapshots preserve walls, fractional position, trail, and completion', async () => {
-  const { snapshotGame, restoreGame } = await import('../maze.js');
+  const { snapshotGame, restoreGame } = await import('../dist/maze.js');
   const maze=generateMaze(12,7,'hard',seeded(10)), game=createGame(maze);
   const path=solve(maze);
   for(const next of path.slice(1,4)) moveTo(game,next);
@@ -221,7 +221,7 @@ test('game snapshots preserve walls, fractional position, trail, and completion'
 
 
 test('touch grab has a generous physical minimum without shrinking on dense mazes', async () => {
-  const { canGrabExplorer, MIN_TOUCH_GRAB_RADIUS_PX } = await import('../maze.js');
+  const { canGrabExplorer, MIN_TOUCH_GRAB_RADIUS_PX } = await import('../dist/maze.js');
   const game = createGame(generateMaze(16,16,'hard',seeded(7)));
   assert.equal(MIN_TOUCH_GRAB_RADIUS_PX,36);
   for(const unit of [12,18,24,32,42]) {
@@ -319,4 +319,17 @@ test('corner guidance does not overshoot a finger just entering a cell', () => {
   assert.equal(game.player,4);
   assert.ok(Math.abs(game.position.y-1.03)<.02);
   assert.ok(canOccupy(maze,game.position));
+});
+
+test('invalid serialized shapes are rejected at the runtime boundary', async () => {
+  const { snapshotGame, restoreGame } = await import('../dist/maze.js');
+  const valid = snapshotGame(createGame(generateMaze(5, 5)));
+  for (const snapshot of [
+    null, [], 'invalid', {}, { ...valid, maze: null },
+    { ...valid, maze: { ...valid.maze, cols: '5' } },
+    { ...valid, position: { x: '0.5', y: 0.5 } },
+    { ...valid, trail: ['0'] },
+    { ...valid, won: 0 },
+  ]) assert.equal(restoreGame(snapshot), null);
+  assert.deepEqual(snapshotGame(restoreGame(JSON.parse(JSON.stringify(valid)))), valid);
 });

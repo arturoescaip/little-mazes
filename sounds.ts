@@ -1,29 +1,45 @@
 // Offline sound effects: synthesized interaction cues and a local victory clip.
 // Quiet, short envelopes; the context is created only after interaction.
-const effects = {
+type EffectName = 'grab' | 'release' | 'hint' | 'gem' | 'win';
+type Tone = readonly [from: number, to: number, duration: number, volume: number, wave: OscillatorType];
+const effects: Record<EffectName, readonly Tone[]> = {
   grab: [[320, 680, .075, .36, 'sine']],
   release: [[430, 180, .11, .29, 'sine']],
   hint: [[920, 1280, .20, .25, 'sine'], [1810, 1470, .15, .10, 'sine']],
   gem: [[790, 1160, .15, .29, 'sine'], [1480, 1890, .21, .15, 'sine']],
   win: [[610, 630, .42, .40, 'sine'], [1220, 1190, .32, .18, 'sine'], [1710, 1650, .24, .10, 'sine']],
 };
+interface SoundOptions {
+  enabled?: boolean;
+  createContext?: () => AudioContext | null;
+  now?: () => number;
+  loadVictory?: () => Promise<ArrayBuffer | null>;
+}
+
 export class SoundEffects {
+  private enabled: boolean;
+  private readonly createContext: () => AudioContext | null;
+  private readonly now: () => number;
+  private readonly loadVictory: () => Promise<ArrayBuffer | null>;
+  private context: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private readonly voices = new Set<AudioScheduledSourceNode>();
+  private epoch = 0;
+  private victoryLoad: Promise<ArrayBuffer | null> | null = null;
+  private victoryDecode: Promise<void> | null = null;
+  private victoryBuffer: AudioBuffer | null = null;
+
   constructor({ enabled = true, createContext = () => {
-    const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
+    const Context = globalThis.AudioContext || (globalThis as typeof globalThis & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     return Context ? new Context() : null;
   }, now = () => performance.now(), loadVictory = async () => {
     const response = await fetch(new URL('./assets/victory.mp3', import.meta.url));
     return response.ok ? response.arrayBuffer() : null;
-  } } = {}) {
+  } }: SoundOptions = {}) {
     this.enabled = enabled;
     this.createContext = createContext;
     this.now = now;
-    this.context = null;
-    this.master = null;
-    this.voices = new Set();
-    this.epoch = 0;
     this.loadVictory = loadVictory;
-    this.victoryLoad = this.victoryDecode = this.victoryBuffer = null;
     if (enabled) this.preloadVictory();
   }
   // Load the small same-origin asset without creating an audio context or
@@ -34,7 +50,7 @@ export class SoundEffects {
     }
     return this.victoryLoad;
   }
-  prepareVictory(context) {
+  prepareVictory(context: AudioContext) {
     if (!this.victoryDecode && typeof context.decodeAudioData === 'function') {
       this.victoryDecode = this.preloadVictory()
         .then(bytes => bytes ? context.decodeAudioData(bytes) : null)
@@ -42,15 +58,16 @@ export class SoundEffects {
         .catch(() => {});
     }
   }
-  playVictory(context) {
-    if (!this.victoryBuffer) return false;
-    let voice;
+  playVictory(context: AudioContext) {
+    if (!this.victoryBuffer || !this.master) return false;
+    let voice: AudioBufferSourceNode | undefined;
     try {
       voice = context.createBufferSource();
       voice.buffer = this.victoryBuffer;
       voice.connect(this.master);
       this.voices.add(voice);
-      voice.onended = () => { this.voices.delete(voice); voice.disconnect(); };
+      const playingVoice = voice;
+      voice.onended = () => { this.voices.delete(playingVoice); playingVoice.disconnect(); };
       voice.start(context.currentTime);
       return true;
     } catch {
@@ -61,7 +78,7 @@ export class SoundEffects {
       return false;
     }
   }
-  setEnabled(enabled) {
+  setEnabled(enabled: boolean) {
     this.enabled = enabled;
     if (!enabled) this.stop();
     else this.preloadVictory();
@@ -73,7 +90,7 @@ export class SoundEffects {
     }
     this.voices.clear();
   }
-  play(name) {
+  play(name: EffectName) {
     if (!this.enabled || !effects[name]) return;
     if (name === 'win') this.stop();
     try {
@@ -84,7 +101,8 @@ export class SoundEffects {
         this.master.gain.value = .16;
         this.master.connect(this.context.destination);
       }
-      const context = this.context;
+      const context = this.context, master = this.master;
+      if (!master) return;
       this.prepareVictory(context);
       const epoch = ++this.epoch, at = this.now();
       const play = () => {
@@ -101,7 +119,7 @@ export class SoundEffects {
             envelope.gain.setValueAtTime(.0001, t);
             envelope.gain.exponentialRampToValueAtTime(volume, t + .012);
             envelope.gain.exponentialRampToValueAtTime(.0001, t + duration);
-            voice.connect(envelope); envelope.connect(this.master);
+            voice.connect(envelope); envelope.connect(master);
             this.voices.add(voice);
             voice.onended = () => { this.voices.delete(voice); voice.disconnect(); envelope.disconnect(); };
             voice.start(t); voice.stop(t + duration + .01);

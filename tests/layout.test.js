@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fitBoardWidth } from '../layout.js';
-import { dimensionsForLevel } from '../maze.js';
+import { fitBoardWidth } from '../dist/layout.js';
+import { dimensionsForLevel } from '../dist/maze.js';
 
 test('board sizing maximizes the reserved playing area and retains square cells in both orientations', () => {
   // Representative post-toolbar/safe-area dimensions, including browser

@@ -960,7 +960,7 @@ syncSettings();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.16';
+  connection.textContent = 'Ready for offline play · v0.17';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DIRECTIONS, neighbors, distances, generateMaze } from '../maze.js';
-import { hintRoute, HintCoach, HINT_STEPS } from '../hints.js';
+import { DIRECTIONS, neighbors, distances, generateMaze } from '../dist/maze.js';
+import { hintRoute, HintCoach, HINT_STEPS } from '../dist/hints.js';
 
 function branchMaze() {
   const cols=4, rows=3;
