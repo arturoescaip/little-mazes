@@ -205,6 +205,7 @@ function syncLevel() {
 }
 
 function openMaze(mode = 'resume') {
+  sounds.stop();
   stopCelebration();
   stopExplorerMotion(); motion.reset();
   // A contact on a previous maze cannot activate a hint on the new one.
@@ -444,6 +445,7 @@ function syncSettings() {
 
 function openSettings() {
   if (pointer !== null || settings.open) return;
+  sounds.stop();
   stopCelebration(); stopExplorerMotion(); motion.reset();
   resetHintTracking(); updateHintButton();
   settings.showModal();
@@ -733,7 +735,7 @@ syncSettings();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.13';
+  connection.textContent = 'Ready for offline play · v0.14';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {

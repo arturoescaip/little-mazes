@@ -284,8 +284,9 @@ canvas.is-dragging { outline: 3px solid #53a779; outline-offset: 3px; border-rad
 .explorer-layer { position: absolute; top: 0; left: 0; width: 1px; height: 1px; aspect-ratio: auto; pointer-events: none; }
 .top .brand { flex: 1; min-width: 0; }
 .top .score, .settings-button { flex-shrink: 0; }
-.settings-button { color: #557066; }
-.settings-button svg { width: 26px; height: 26px; }
+.settings-button { color: #557066; flex-direction: column; gap: 1px; padding: 4px 3px; }
+.settings-button svg { width: 23px; height: 23px; }
+.version-label { color: #64776c; font-size: 10px; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; }
 #settings-dialog {
   width: min(90vw, 360px); max-height: calc(100dvh - 20px);
   padding: 0; border: 1px solid #dfdbcc; border-radius: 24px;

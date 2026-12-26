@@ -59,3 +59,58 @@ test('audio that resumes late or after muting does not play stale effects', asyn
   fake.ctx.state='suspended'; s.play('hint'); s.setEnabled(false); resolve(); await Promise.resolve();
   assert.equal(fake.voices.length,0);
 });
+
+test('victory audio is preloaded, decoded after interaction, and never plays late', async () => {
+  const fake = fakeAudio();
+  let loads=0, decodes=0;
+  const sources=[];
+  const bytes = new ArrayBuffer(4), buffer = {};
+  fake.ctx.decodeAudioData=async input=>{ assert.equal(input,bytes); decodes++; return buffer; };
+  fake.ctx.createBufferSource=()=>{
+    const source={connect(){},disconnect(){},start(){source.started=true;},stop(){source.stopped=true;}};
+    sources.push(source);
+    return source;
+  };
+  const sound=new SoundEffects({...fake,loadVictory:async()=>{loads++;return bytes;}});
+  await sound.victoryLoad;
+  assert.equal(loads,1);
+  assert.equal(fake.created(),0,'preloading cannot create a context or play sound');
+  sound.play('grab');
+  await sound.victoryDecode;
+  assert.equal(decodes,1);
+  assert.equal(sources.length,0);
+  sound.play('win');
+  assert.equal(sources.length,1);
+  assert.equal(sources[0].buffer,buffer);
+  assert.equal(sources[0].started,true);
+  assert.equal(fake.voices.length,1,'a clip replaces the chime when ready');
+  sound.stop();
+  assert.equal(sources[0].stopped,true);
+  sound.play('win');
+  sound.setEnabled(false);
+  assert.equal(sources[1].stopped,true,'muting cancels active cheers');
+  sound.play('win');
+  assert.equal(sources.length,2);
+  sound.setEnabled(true);
+  sound.play('win');
+  assert.equal(sources.length,3);
+  sources[2].onended();
+  assert.equal(sound.voices.size,0);
+  assert.equal(loads,1,'each win reuses the decoded local clip');
+});
+
+test('a win before decoding uses the chime without a delayed cheer', async () => {
+  const fake=fakeAudio();
+  let finishDecode, sources=0;
+  fake.ctx.decodeAudioData=()=>new Promise(resolve=>{finishDecode=resolve;});
+  fake.ctx.createBufferSource=()=>{sources++;throw Error('unexpected playback');};
+  const sound=new SoundEffects({...fake,loadVictory:async()=>new ArrayBuffer(4)});
+  await sound.victoryLoad;
+  sound.play('win');
+  assert.equal(fake.voices.length,3);
+  await Promise.resolve();
+  sound.stop();
+  finishDecode({});
+  await sound.victoryDecode;
+  assert.equal(sources,0);
+});

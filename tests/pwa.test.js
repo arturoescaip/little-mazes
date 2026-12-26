@@ -58,6 +58,11 @@ test('manifest paths and service worker cache support repository subpaths and of
   assert.match(String(await offlineFetch('./celebration.js', 'cors')), /playConfetti/);
   assert.match(String(await offlineFetch('./hints.js', 'cors')), /HintCoach/);
   assert.match(html, /id="settings-dialog"/);
+  const { version } = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
+  const release = 'v' + version.split('.').slice(0,2).join('.');
+  assert.ok(html.includes('<span class="version-label" aria-hidden="true">'+ release +'</span>'));
+  assert.ok(html.includes('Preparing offline play… · '+release));
+  assert.ok(app.includes('Ready for offline play · '+release));
   assert.match(String(await offlineFetch('./explorer.js', 'cors')), /ExplorerMotion/);
   assert.match(String(await offlineFetch('./sounds.js', 'cors')), /SoundEffects/);
   const styles = String(await offlineFetch('./styles.css', 'cors'));
@@ -65,7 +70,7 @@ test('manifest paths and service worker cache support repository subpaths and of
   assert.match(styles, /\.toolbar > \.hint-button\s*\{[^}]*grid-column: 2[^}]*width: 100%/);
   assert.match(styles, /\.toolbar > \.hint-button\s*\{[^}]*grid-column: 1;[^}]*grid-row: 3;[^}]*width: min\(82%, 320px\)/);
   assert.match(styles, /\.app\.is-dragging \.toolbar > \.hint-button\s*\{\s*pointer-events: auto/);
-  for (const path of ['./styles.css', './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png']) {
+  for (const path of ['./styles.css', './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png', './assets/victory.mp3']) {
     assert.ok((await offlineFetch(path, 'cors')).length > 0);
   }
   assert.equal(networkCalls, 0);
