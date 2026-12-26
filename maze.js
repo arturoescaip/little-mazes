@@ -161,6 +161,7 @@ function enterCell(game, next) {
   game.player = next;
   if (game.trail.at(-2) === next) game.trail.pop();
   else game.trail.push(next);
+  game.onEnterCell?.(next);
   return true;
 }
 

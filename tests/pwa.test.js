@@ -65,6 +65,9 @@ test('manifest paths and service worker cache support repository subpaths and of
   assert.ok(app.includes('Ready for offline play · '+release));
   assert.match(String(await offlineFetch('./explorer.js', 'cors')), /ExplorerMotion/);
   assert.match(String(await offlineFetch('./sounds.js', 'cors')), /SoundEffects/);
+  assert.match(String(await offlineFetch('./rewards.js', 'cors')), /placeGems/);
+  assert.match(html, /id="gem-progress"/);
+  assert.match(html, /id="characters-dialog"/);
   const styles = String(await offlineFetch('./styles.css', 'cors'));
   assert.match(styles, /\.confetti\s*\{[^}]*pointer-events:\s*none/);
   assert.match(styles, /\.toolbar > \.hint-button\s*\{[^}]*grid-column: 2[^}]*width: 100%/);

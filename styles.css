@@ -328,3 +328,74 @@ canvas.is-dragging { outline: 3px solid #53a779; outline-offset: 3px; border-rad
   .top .score { padding: 6px 8px; }
   .top .settings-button { width: 44px; }
 }
+
+/* Compact, picture-only collection. The first row remains the familiar
+   game controls in landscape; portrait fits the gems in the existing header. */
+.rewards { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; flex-shrink: 0; }
+.gem-progress { display: flex; align-items: center; gap: 3px; padding: 6px 7px; border-radius: 12px; background: #fffdf7; border: 1px solid #e2ddce; min-height: 38px; }
+.gem-icon { position: relative; display: inline-block; flex-shrink: 0; width: 22px; height: 24px; background: #c8d0ca; clip-path: polygon(20% 3%,80% 3%,100% 33%,50% 100%,0 33%); }
+.gem-icon::before { content: ""; position: absolute; inset: 2px; background: #fffdf7; clip-path: inherit; }
+.gem-icon.is-filled { background: var(--gem-color); }
+.gem-icon.is-filled::before { inset: 0; background: linear-gradient(135deg, #ffffff65 0 24%, transparent 25%), linear-gradient(45deg, #00000018 0 30%, transparent 31% 65%, #ffffff46 66%); }
+.gem-icon.is-filled::after { content: ""; position: absolute; inset: 0; background: #ffffff4d; clip-path: polygon(0 33%,100% 33%,68% 36%,50% 100%,32% 36%); }
+.reward-marker { font-size: 1.15rem; line-height: 1; margin-left: 3px; font-weight: 750; }
+.character-button { display: flex; align-items: center; gap: 1px; width: 56px; min-height: 48px; padding: 4px; flex-shrink: 0; }
+#character-icon { font-size: 1.65rem; line-height: 1; }
+.character-chevron { color: #557066; font-size: .95rem; }
+.app.is-dragging .character-button { pointer-events: none; }
+.gem-pop { animation: gem-pop .38s ease-out; }
+@keyframes gem-pop { 0% { transform: scale(.6); } 55% { transform: scale(1.25); } 100% { transform: scale(1); } }
+.green-face { display: inline-block; position: relative; width: 1em; height: 1em; border-radius: 50%; border: .06em solid #23604c; background: #53a779; flex-shrink: 0; }
+.green-face::before { content: ""; position: absolute; left: 18%; top: 24%; width: 64%; height: 28%; background: radial-gradient(circle at 24% 50%, #203f36 0 14%, #f4f8e9 17% 42%, transparent 45%), radial-gradient(circle at 76% 50%, #203f36 0 14%, #f4f8e9 17% 42%, transparent 45%); }
+.green-face::after { content: ""; position: absolute; left: 34%; top: 52%; width: 32%; height: 20%; border-bottom: .06em solid #203f36; border-radius: 0 0 50% 50%; }
+#victory-character { font-size: clamp(2.5rem, 10dvh, 4rem); line-height: 1; }
+#victory-character.green-face { width: 1em; height: 1em; gap: 0; }
+#victory-character.green-face::after { background: none; }
+.win-actions { display: flex; gap: 10px; }
+.win-actions button { flex: 1; width: auto; min-width: 0; }
+.win-actions .reveal-use { display: flex; gap: 6px; }
+#reveal-icon, #keep-icon { font-size: 1.5rem; line-height: 1; }
+.unlock-art { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 0 15px; }
+.unlock-character { font-size: clamp(2.7rem, 12dvh, 5rem); line-height: 1.1; padding: 8px; background: #fff1bc; border-radius: 40%; }
+.unlock-art > span:not(.unlock-character) { font-size: clamp(1rem, 4dvh, 2rem); }
+.win.is-celebrating .unlock-character { animation: reward-pop .5s ease-out both; }
+#characters-dialog { width: min(92vw, 420px); max-height: calc(100dvh - 20px); padding: 0; overflow: auto; border: 1px solid #dfdbcc; border-radius: 24px; color: var(--ink); background: #fffdf7; box-shadow: 0 5px 0 #d7d3c4; touch-action: pan-y; }
+#characters-dialog::backdrop { background: rgba(38, 60, 59, .48); }
+.characters-card { padding: 14px; display: grid; gap: 12px; }
+.characters-heading { display: flex; align-items: center; gap: 10px; }
+.collection-symbol { font-size: 1.6rem; }
+#character-count { flex: 1; font-size: 1.1rem; font-weight: 750; color: #557066; }
+.character-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 9px; }
+.character-tile { aspect-ratio: 1; width: 100%; min-height: 52px; padding: 5px; display: grid; place-items: center; border: 2px solid #e2ddce; border-radius: 14px; }
+.character-tile[aria-pressed="true"] { background: #e3f0dc; border-color: #398667; box-shadow: 0 3px 0 #c5dabc; }
+.character-tile:disabled { background: #eeeee9; color: #9aa49f; box-shadow: none; cursor: default; }
+.character-tile-icon { font-size: clamp(1.7rem, 7vw, 2.7rem); line-height: 1; }
+.character-tile:disabled .character-tile-icon { opacity: .6; font-size: 1.35rem; }
+@media (orientation: portrait) and (max-width: 650px) {
+  .top .brand { display: none; }
+  .top .rewards { margin-right: auto; }
+}
+@media (orientation: portrait) and (max-width: 380px) {
+  .top { padding: 0; gap: 5px; }
+  .rewards { gap: 4px; }
+  .gem-progress { gap: 2px; padding: 5px; }
+  .gem-icon { width: 18px; height: 20px; }
+  .character-button { width: 44px; }
+  #character-icon { font-size: 1.4rem; }
+}
+@media (orientation: landscape) and (min-width: 520px) {
+  .app { grid-template-rows: auto auto minmax(0, 1fr); row-gap: 5px; }
+  .top .rewards { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
+  .board-area { grid-row: 3; }
+  .rewards .character-button { min-height: 44px; }
+  .character-grid { grid-template-columns: repeat(6, minmax(0,1fr)); }
+  #characters-dialog { width: min(90vw, 560px); }
+}
+@media (orientation: landscape) and (max-height: 380px) {
+  .character-grid { gap: 6px; }
+  .character-tile { aspect-ratio: auto; min-height: 48px; }
+  .characters-card { padding: 10px; gap: 8px; }
+  .unlock-art { padding: 3px 0 8px; }
+  .unlock-character { font-size: 2.5rem; padding: 3px; }
+  .win-actions button { min-height: 44px; }
+}

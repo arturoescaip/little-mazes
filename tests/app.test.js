@@ -32,13 +32,13 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     replaceChildren(...children) { this.children = children.flatMap(child => child.isFragment ? child.children : [child]); }
     closest(selector) { return selector === 'button' && this.isButton ? this : null; }
   }
-  const ids = ['maze','score','win','next','restart','new-maze','connection','board-area','board-wrap','level-down','level-up','level-bars','level-number','level-indicator','confetti','score-badge','hint-button','explorer-layer','settings-button','settings-dialog','settings-close','sound-toggle','animations-toggle'];
+  const ids = ['maze','score','win','next','restart','new-maze','connection','board-area','board-wrap','level-down','level-up','level-bars','level-number','level-indicator','confetti','score-badge','hint-button','explorer-layer','settings-button','settings-dialog','settings-close','sound-toggle','animations-toggle','gem-progress','character-button','character-icon','characters-dialog','characters-close','character-grid','character-count','victory-character','win-art','win-title','unlock-art','unlock-character','reveal-use','reveal-icon','keep-icon'];
   const elements = Object.fromEntries(ids.map(id=>[id,new Element()]));
   const canvas = elements.maze, area = elements['board-area'], wrap = elements['board-wrap'];
   const app = new Element(), doc = new Element(), win = new Element(), root = new Element();
   const explorerCtx = new Proxy({clearRect(){arcs=[];},arc(x,y,r){arcs.push({x,y,r});}}, {get(target,key){return target[key] ?? (()=>{});}});
   Object.assign(elements['explorer-layer'],{width:1,height:1,getContext:()=>explorerCtx});
-  for (const id of ['level-down','level-up','restart','new-maze','next','hint-button','settings-button','settings-close','sound-toggle','animations-toggle']) elements[id].isButton = true;
+  for (const id of ['level-down','level-up','restart','new-maze','next','hint-button','settings-button','settings-close','sound-toggle','animations-toggle','character-button','characters-close','reveal-use']) elements[id].isButton = true;
   app.classList.toggle = (name,value) => { app.dragging=value; };
   const selection = {isCollapsed:false,rangeCount:1,removeAllRanges(){this.isCollapsed=true;this.rangeCount=0;}};
   const dispatch = (type, event={}, target=canvas) => {
@@ -472,6 +472,53 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     assert.equal(animationFrames.size,0);
     assert.equal(elements.confetti.width,1);
     assert.equal(elements.win.hidden,false,'the next button remains visible after confetti ends');
+
+    // A deterministic migrated save one gem away from the first unlock.
+    elements.next.fire('click');
+    const all=JSON.parse(storage.get(saveKey)), active=all['landscape:2'];
+    const gemCell=neighbors(active.maze,active.maze.start)[0];
+    active.gems=[{cell:gemCell,color:'pink'}];
+    all._collection={unlocked:['explorer','fox','dog'],pending:[],selected:'explorer',total:2,progress:['ruby','sapphire']};
+    storage.set(saveKey,JSON.stringify(all));
+    await import('../app.js?rewards-test');
+    const rewardState=()=>JSON.parse(storage.get(saveKey))._collection;
+    const gemPoint=finger(gemCell%active.maze.cols+.5,Math.floor(gemCell/active.maze.cols)+.5,active.maze.cols,active.maze.rows);
+    dispatch('pointerdown',finger(.5,.5,active.maze.cols,active.maze.rows));
+    elements['character-button'].fire('click');
+    assert.equal(elements['characters-dialog'].open,false,'collection cannot interrupt a drag');
+    dispatch('pointermove',gemPoint);
+    assert.equal(rewardState().total,3,'a touch immediately saves the gem before release');
+    const [newExplorer]=rewardState().pending;
+    assert.ok(newExplorer);
+    assert.deepEqual(rewardState().pendingGems[newExplorer],['ruby','sapphire','pink']);
+    assert.deepEqual(elements['gem-progress'].children.slice(0,3).map(el=>el.style['--gem-color']),['#e44359','#3585eb','#ef65ae']);
+    assert.equal(elements['unlock-art'].hidden,true,'the explorer reveal waits for a win');
+    dispatch('pointerup',gemPoint);
+    assert.deepEqual(saved('landscape:2').gems,[]);
+    elements['restart'].fire('click');
+    assert.deepEqual(saved('landscape:2').gems,[],'reset never respawns collected gems');
+    assert.equal(rewardState().total,3);
+    elements['character-button'].fire('click');
+    assert.equal(elements['characters-dialog'].open,true);
+    assert.equal(elements['character-grid'].children.filter(button=>!button.disabled).length,3);
+    elements['characters-close'].fire('click');
+    solveActive();
+    assert.equal(elements['unlock-art'].hidden,false);
+    assert.equal(elements['reveal-use'].hidden,false);
+    elements['reveal-use'].fire('click');
+    assert.equal(rewardState().selected,newExplorer);
+    assert.equal(rewardState().pending.length,0);
+    assert.equal(rewardState().unlocked.length,4);
+    assert.equal(elements['gem-progress'].children.length,6,'subsequent rewards require five gems');
+    const persisted=rewardState();
+    await import('../app.js?rewards-reload-test');
+    assert.deepEqual(rewardState(),persisted);
+    elements['character-button'].fire('click');
+    assert.equal(elements['character-grid'].children.filter(button=>!button.disabled).length,4);
+    elements['character-grid'].children[1].fire('click');
+    assert.equal(rewardState().selected,'fox','an unlocked explorer can be selected directly');
+    assert.equal(elements['characters-dialog'].open,false);
+
   } finally {
     for(const [key,descriptor] of Object.entries(previous)) {
       if(descriptor) Object.defineProperty(globalThis,key,descriptor);

@@ -3,6 +3,7 @@ import { playConfetti } from './celebration.js';
 import { HintCoach } from './hints.js';
 import { ExplorerMotion } from './explorer.js';
 import { SoundEffects } from './sounds.js';
+import { GEM_COLORS, CHARACTERS, characterFor, placeGems, restoreGems, collectGem, restoreCollection, nextGoal, awardGem } from './rewards.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('maze'), ctx = canvas.getContext('2d');
@@ -11,6 +12,9 @@ const app = document.querySelector('.app');
 const explorerLayer = $('explorer-layer'), ex = explorerLayer.getContext('2d');
 const settings = $('settings-dialog'), settingsButton = $('settings-button');
 const motion = new ExplorerMotion();
+const charactersDialog = $('characters-dialog'), characterButton = $('character-button');
+const modalOpen = () => settings.open || charactersDialog.open;
+let sparkleColor = '#e7ab32', pickedGems = [];
 let explorerFrame = null, blinkTimer = null;
 const landscape = window.matchMedia('(orientation: landscape) and (min-width: 520px)');
 const portrait = window.matchMedia('(orientation: portrait)');
@@ -57,16 +61,19 @@ function savePreferences() {
 
 $('score').textContent = prefs.score;
 
+let collection = restoreCollection();
 function loadGames() {
   const result = new Map();
   try {
     const saved = JSON.parse(localStorage.getItem(gamesKey) || '{}');
+    collection = restoreCollection(saved._collection);
     for (const [key, snapshot] of Object.entries(saved)) {
       const match = /^(portrait|landscape):([1-5])$/.exec(key);
       if (!match) continue;
       const game = restoreGame(snapshot), size = LEVELS[Number(match[2]) - 1].size;
       if (!game || game.maze.rows !== size) continue;
       if (match[1] === 'portrait' ? game.maze.cols !== size : game.maze.cols <= size) continue;
+      game.gems = restoreGems(game, snapshot.gems);
       result.set(key, game);
     }
   } catch { /* An absent or invalid save never blocks play. */ }
@@ -76,9 +83,10 @@ const games = loadGames();
 
 function saveGames() {
   try {
-    localStorage.setItem(gamesKey, JSON.stringify(Object.fromEntries(
-      [...games].map(([key, game]) => [key, snapshotGame(game)])
-    )));
+    localStorage.setItem(gamesKey, JSON.stringify({
+      ...Object.fromEntries([...games].map(([key, game]) => [key, { ...snapshotGame(game), gems: game.gems }])),
+      _collection: collection,
+    }));
   } catch { /* The session still retains progress if storage is unavailable. */ }
 }
 
@@ -114,7 +122,7 @@ function resetHints() {
 }
 
 function checkHintSuggestion() {
-  if (!coach || game.won || settings.open || hintPath.length || document.visibilityState === 'hidden') return;
+  if (!coach || game.won || modalOpen() || hintPath.length || document.visibilityState === 'hidden') return;
   const suggested = coach.shouldSuggest(performance.now());
   if (suggested !== hintSuggested) {
     hintSuggested = suggested;
@@ -142,11 +150,11 @@ function noteHintAttempt() {
 }
 
 function toggleHint() {
-  if (game.won || !coach || settings.open) return;
+  if (game.won || !coach || modalOpen()) return;
   hintPath = hintPath.length ? [] : coach.route(game.player);
   resetHintTracking();
   updateHintButton();
-  if (hintPath.length) { vibrate(12); motion.hint(performance.now()); sounds.play('hint'); }
+  if (hintPath.length) { vibrate(12); sparkleColor = '#e7ab32'; motion.hint(performance.now()); sounds.play('hint'); }
   draw();
 }
 let ownerType = null;
@@ -219,13 +227,24 @@ function openMaze(mode = 'resume') {
   const horizontal = landscape.matches;
   const key = (horizontal ? 'landscape:' : 'portrait:') + prefs.level;
   const saved = games.get(key);
-  if (mode === 'restart' && saved) game = createGame(saved.maze);
+  if (mode === 'restart' && saved) {
+    game = createGame(saved.maze);
+    game.gems = saved.gems;
+  }
   else if (mode === 'new' || !saved) {
     const aspect = boardArea.clientHeight > 0 ? boardArea.clientWidth / boardArea.clientHeight : 1.7;
     const { cols, rows, difficulty } = dimensionsForLevel(prefs.level, horizontal, aspect);
     game = createGame(generateMaze(cols, rows, difficulty));
+    game.gems = placeGems(game.maze);
   } else game = saved;
+  pickedGems = [];
+  game.onEnterCell = cell => {
+    const color = collectGem(game, cell);
+    if (color) { awardGem(collection, color); pickedGems.push(color); }
+  };
   games.set(key, game);
+  syncRewards();
+  syncWinReward();
   resetHints();
   $('win').hidden = !game.won;
   syncLevel();
@@ -281,6 +300,117 @@ function drawHint() {
   ctx.stroke();
 }
 
+function gemIcon(color) {
+  const el = document.createElement('span');
+  el.className = 'gem-icon' + (color ? ' is-filled' : '');
+  el.setAttribute('aria-hidden', 'true');
+  if (color) el.style.setProperty('--gem-color', GEM_COLORS[color]);
+  return el;
+}
+
+function syncRewards(animate = false) {
+  const tracker = $('gem-progress'), next = nextGoal(collection);
+  // Leave the completed row filled until its character is revealed.
+  // Gems earned meanwhile still count toward the following explorer.
+  const completed = collection.pendingGems[collection.pending[0]] || [];
+  const colors = completed.length ? completed : collection.progress;
+  const goal = completed.length || next;
+  const icons = goal ? Array.from({ length: goal }, (_, i) => gemIcon(colors[i]))
+    : [gemIcon('pink')];
+  if (animate && colors.length) icons[colors.length - 1]?.classList.add('gem-pop');
+  const marker = document.createElement('span');
+  marker.className = 'reward-marker';
+  marker.setAttribute('aria-hidden', 'true');
+  marker.textContent = goal ? (collection.pending.length ? '🎉' : '🎁') : String(collection.total);
+  tracker.replaceChildren(...icons, marker);
+  tracker.setAttribute('aria-label', collection.pending.length
+    ? 'New explorer ready after finishing a maze'
+    : goal ? `${colors.length} of ${goal} gems toward next explorer`
+    : `All explorers unlocked, ${collection.total} gems collected`);
+  showCharacter($('character-icon'), collection.selected);
+  showCharacter($('victory-character'), collection.selected);
+  characterButton.setAttribute('aria-label', 'Choose explorer. Current: ' + characterFor(collection.selected).name);
+}
+
+function showCharacter(element, id) {
+  const character = characterFor(id);
+  element.textContent = character.id === 'explorer' ? '' : character.icon;
+  element.classList.toggle('green-face', character.id === 'explorer');
+}
+
+function syncWinReward() {
+  const id = collection.pending[0];
+  $('win-art').hidden = $('win-title').hidden = !!id;
+  $('unlock-art').hidden = $('reveal-use').hidden = $('keep-icon').hidden = !id;
+  win.setAttribute('aria-label', id ? 'Maze complete. New explorer: ' + characterFor(id).name : 'Maze complete');
+  $('next').setAttribute('aria-label', id ? 'Keep current explorer and start next maze' : 'Next maze');
+  if (id) {
+    showCharacter($('unlock-character'), id);
+    showCharacter($('reveal-icon'), id);
+    showCharacter($('keep-icon'), collection.selected);
+    $('reveal-use').setAttribute('aria-label', 'Play as ' + characterFor(id).name);
+  }
+}
+
+function openCharacters() {
+  if (pointer !== null || modalOpen()) return;
+  sounds.stop(); stopCelebration(); stopExplorerMotion(); motion.reset();
+  resetHintTracking(); updateHintButton();
+  const grid = $('character-grid');
+  const buttons = CHARACTERS.map(character => {
+    const button = document.createElement('button');
+    const unlocked = collection.unlocked.includes(character.id) && !collection.pending.includes(character.id);
+    button.type = 'button';
+    button.className = 'character-tile secondary';
+    button.disabled = !unlocked;
+    button.setAttribute('aria-label', unlocked ? character.name : 'Mystery explorer, locked');
+    button.setAttribute('aria-pressed', String(character.id === collection.selected));
+    const icon = document.createElement('span');
+    icon.className = 'character-tile-icon';
+    if (unlocked) showCharacter(icon, character.id);
+    else icon.textContent = '🔒';
+    icon.setAttribute('aria-hidden', 'true');
+    button.append(icon);
+    button.addEventListener('click', () => {
+      if (!charactersDialog.open || !unlocked || pointer !== null) return;
+      collection.selected = character.id;
+      saveGames(); syncRewards(); syncWinReward(); charactersDialog.close(); drawExplorer();
+    });
+    return button;
+  });
+  grid.replaceChildren(...buttons);
+  $('character-count').textContent = (collection.unlocked.length - collection.pending.length) + ' / ' + CHARACTERS.length;
+  charactersDialog.showModal();
+  characterButton.setAttribute('aria-expanded', 'true');
+  drawExplorer();
+}
+
+characterButton.addEventListener('click', openCharacters);
+$('characters-close').addEventListener('click', () => charactersDialog.close());
+charactersDialog.addEventListener('click', event => { if (event.target === charactersDialog) charactersDialog.close(); });
+charactersDialog.addEventListener('close', () => {
+  characterButton.setAttribute('aria-expanded', 'false');
+  characterButton.focus({ preventScroll: true });
+  drawExplorer();
+});
+
+function drawGem(x, y, color) {
+  // Faceted gem silhouette, small enough to leave the walls and hints clear.
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(.014, .014);
+  ctx.beginPath();
+  ctx.moveTo(-12, -18); ctx.lineTo(12, -18); ctx.lineTo(20, -5);
+  ctx.lineTo(0, 23); ctx.lineTo(-20, -5); ctx.closePath();
+  ctx.fillStyle = GEM_COLORS[color]; ctx.fill();
+  ctx.strokeStyle = '#594b54'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-12, -18); ctx.lineTo(-7, -5); ctx.lineTo(7, -5); ctx.lineTo(12, -18);
+  ctx.moveTo(-20, -5); ctx.lineTo(20, -5);
+  ctx.moveTo(-7, -5); ctx.lineTo(0, 23); ctx.lineTo(7, -5);
+  ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.restore();
+}
+
 function draw() {
   if (!game) return;
   const held = pointer !== null && !game.won;
@@ -328,6 +458,7 @@ function draw() {
   }
 
   drawHint();
+  if (!game.won) for (const gem of game.gems) drawGem(...center(gem.cell), gem.color);
 
   ctx.strokeStyle = '#35594e'; ctx.lineWidth = wall / unit; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.beginPath();
@@ -362,7 +493,7 @@ function stopExplorerMotion() {
 }
 
 function motionAvailable() {
-  return animationsEnabled() && !settings.open && document.visibilityState !== 'hidden' && !game.won;
+  return animationsEnabled() && !modalOpen() && document.visibilityState !== 'hidden' && !game.won;
 }
 
 function drawExplorer() {
@@ -395,7 +526,7 @@ function drawExplorer() {
     ex.strokeStyle = '#fffdf7'; ex.lineWidth = .045; ex.stroke();
   }
   if (pose.sparkle > 0) {
-    ex.fillStyle = '#e7ab32';
+    ex.fillStyle = sparkleColor;
     for (const [dx, dy] of [[-.48,-.36],[.48,-.36],[0,.58]]) {
       const x = px+dx, y = py+dy, r = .025 + .085*pose.sparkle;
       ex.beginPath(); ex.moveTo(x,y-r); ex.lineTo(x+r*.35,y-r*.35); ex.lineTo(x+r,y);
@@ -405,20 +536,28 @@ function drawExplorer() {
   }
   const a = scale * pose.sx, b = scale * pose.sy;
   ex.setTransform(a, 0, 0, b, pixels / 2 - px*a, pixels / 2 - py*b);
-  ex.fillStyle = '#23604c'; ex.beginPath(); ex.arc(px, py + .025, PLAYER_RADIUS, 0, Math.PI * 2); ex.fill();
-  ex.fillStyle = held ? '#3ab87e' : '#53a779'; ex.beginPath(); ex.arc(px, py, PLAYER_RADIUS, 0, Math.PI * 2); ex.fill();
-  ex.strokeStyle = '#23604c'; ex.lineWidth = .025; ex.stroke();
-  for (const eye of [-.11, .11]) {
-    if (pose.blink) {
-      ex.beginPath(); ex.moveTo(px+eye-.05, py-.055); ex.lineTo(px+eye+.05, py-.055);
-      ex.strokeStyle = '#203f36'; ex.lineWidth = .027; ex.stroke();
-    } else {
-      ex.fillStyle = '#f4f8e9'; ex.beginPath(); ex.arc(px+eye, py-.065, .072, 0, Math.PI*2); ex.fill();
-      ex.fillStyle = '#203f36'; ex.beginPath(); ex.arc(px+eye+pose.x*.028, py-.065+pose.y*.028, .032, 0, Math.PI*2); ex.fill();
+  if (collection.selected !== 'explorer') {
+    const character = characterFor(collection.selected);
+    ex.setTransform(pose.sx, 0, 0, pose.sy, pixels / 2, pixels / 2);
+    ex.font = `${scale * .66}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+    ex.textAlign = 'center'; ex.textBaseline = 'middle';
+    ex.fillText(character.icon, 0, scale * .025);
+  } else {
+    ex.fillStyle = '#23604c'; ex.beginPath(); ex.arc(px, py + .025, PLAYER_RADIUS, 0, Math.PI * 2); ex.fill();
+    ex.fillStyle = held ? '#3ab87e' : '#53a779'; ex.beginPath(); ex.arc(px, py, PLAYER_RADIUS, 0, Math.PI * 2); ex.fill();
+    ex.strokeStyle = '#23604c'; ex.lineWidth = .025; ex.stroke();
+    for (const eye of [-.11, .11]) {
+      if (pose.blink) {
+        ex.beginPath(); ex.moveTo(px+eye-.05, py-.055); ex.lineTo(px+eye+.05, py-.055);
+        ex.strokeStyle = '#203f36'; ex.lineWidth = .027; ex.stroke();
+      } else {
+        ex.fillStyle = '#f4f8e9'; ex.beginPath(); ex.arc(px+eye, py-.065, .072, 0, Math.PI*2); ex.fill();
+        ex.fillStyle = '#203f36'; ex.beginPath(); ex.arc(px+eye+pose.x*.028, py-.065+pose.y*.028, .032, 0, Math.PI*2); ex.fill();
+      }
     }
+    ex.beginPath(); ex.arc(px, py + .04, .09, .08, Math.PI - .08);
+    ex.strokeStyle = '#203f36'; ex.lineWidth = .027; ex.stroke();
   }
-  ex.beginPath(); ex.arc(px, py + .04, .09, .08, Math.PI - .08);
-  ex.strokeStyle = '#203f36'; ex.lineWidth = .027; ex.stroke();
   if (pose.active && explorerFrame === null) {
     explorerFrame = requestAnimationFrame(() => { explorerFrame = null; drawExplorer(); });
   }
@@ -444,7 +583,7 @@ function syncSettings() {
 }
 
 function openSettings() {
-  if (pointer !== null || settings.open) return;
+  if (pointer !== null || modalOpen()) return;
   sounds.stop();
   stopCelebration(); stopExplorerMotion(); motion.reset();
   resetHintTracking(); updateHintButton();
@@ -471,6 +610,13 @@ $('animations-toggle').addEventListener('click', () => {
 });
 
 function afterMove() {
+  if (pickedGems.length) {
+    sparkleColor = GEM_COLORS[pickedGems.at(-1)];
+    pickedGems = [];
+    motion.hint(performance.now());
+    syncRewards(true);
+    if (!game.won) { sounds.play('gem'); saveGames(); }
+  }
   if (game.won) { resetHints(); stopExplorerMotion(); }
   else noteHintAttempt();
   draw();
@@ -482,6 +628,7 @@ function afterMove() {
   vibrate([25, 35, 25]);
   sounds.play('win');
   win.hidden = false;
+  syncWinReward();
   celebrateWin();
   $('next').focus({ preventScroll: true });
 }
@@ -496,7 +643,7 @@ function point(event) {
     y: ((event.clientY - r.top) * layout.height / r.height - layout.offsetY) / layout.unit };
 }
 function startDrag(event) {
-  if (settings.open || game.won || pointer !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
+  if (modalOpen() || game.won || pointer !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
   const p = point(event);
   if (!canGrabExplorer(game, p, layout.unit, event.pointerType)) return;
   // An on-character touch tracks the finger as before. An indirect grab
@@ -698,14 +845,14 @@ function resetInput() {
 }
 canvas.addEventListener('keydown', event => {
   const direction = { ArrowUp: [0,-1], ArrowRight: [1,0], ArrowDown: [0,1], ArrowLeft: [-1,0] }[event.key];
-  if (!direction || pointer !== null || game.won || settings.open) return;
+  if (!direction || pointer !== null || game.won || modalOpen()) return;
   event.preventDefault();
   if (moveBy(game, ...direction)) { motion.look(...direction); afterMove(); if (!game.won) saveGames(); }
   else noteHintAttempt();
 });
 
 function changeLevel(delta) {
-  if (pointer !== null || settings.open) return;
+  if (pointer !== null || modalOpen()) return;
   const next = prefs.level + delta;
   if (next < 1 || next > LEVELS.length) return;
   prefs.level = next;
@@ -715,9 +862,18 @@ function changeLevel(delta) {
 $('level-down').addEventListener('click', () => changeLevel(-1));
 $('level-up').addEventListener('click', () => changeLevel(1));
 hintButton.addEventListener('click', toggleHint);
-$('restart').addEventListener('click', () => { if (pointer === null && !settings.open) openMaze('restart'); });
-$('new-maze').addEventListener('click', () => { if (pointer === null && !settings.open) openMaze('new'); });
-$('next').addEventListener('click', () => { if (pointer === null && !settings.open) { openMaze('new'); canvas.focus({ preventScroll: true }); } });
+$('restart').addEventListener('click', () => { if (pointer === null && !modalOpen()) openMaze('restart'); });
+$('new-maze').addEventListener('click', () => { if (pointer === null && !modalOpen()) openMaze('new'); });
+function nextMaze(useNewCharacter = false) {
+  if (pointer !== null || modalOpen() || !game.won) return;
+  const newCharacter = collection.pending.shift();
+  if (newCharacter) delete collection.pendingGems[newCharacter];
+  if (newCharacter && useNewCharacter) collection.selected = newCharacter;
+  openMaze('new');
+  canvas.focus({ preventScroll: true });
+}
+$('next').addEventListener('click', () => nextMaze());
+$('reveal-use').addEventListener('click', () => nextMaze(true));
 landscape.addEventListener('change', () => { resetInput(); openMaze(); });
 window.addEventListener('blur', () => { resetInput(); resetHintTracking(); updateHintButton(); stopExplorerMotion(); motion.reset(); sounds.stop(); });
 window.addEventListener('focus', () => drawExplorer());
@@ -735,7 +891,7 @@ syncSettings();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.14';
+  connection.textContent = 'Ready for offline play · v0.15';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {
