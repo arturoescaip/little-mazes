@@ -60,8 +60,9 @@ try {
       const errors=[]; page.on('pageerror',e=>errors.push(e.message));
       await page.addInitScript((safeInset) => {
         if (safeInset) document.addEventListener('DOMContentLoaded', () => {
-          document.body.style.paddingLeft = document.body.style.paddingRight = safeInset+'px';
-          document.body.style.paddingBottom = '21px';
+          document.body.style.setProperty('--pad-left',safeInset+'px');
+          document.body.style.setProperty('--pad-right',safeInset+'px');
+          document.body.style.setProperty('--pad-bottom','21px');
         }, {once:true});
         if (!localStorage.getItem('little-mazes.games.v1')) {
           localStorage.setItem('little-mazes.games.v1',JSON.stringify({_collection:{
@@ -162,7 +163,7 @@ try {
       }
       document.addEventListener('DOMContentLoaded', () => {
         const style=document.createElement('style');
-        style.textContent='@media (orientation:landscape) { body { padding-inline:59px; padding-bottom:21px; } }';
+        style.textContent='@media (orientation:landscape) { body { --pad-left:59px; --pad-right:59px; --pad-bottom:21px; } }';
         document.head.append(style);
       }, {once:true});
     });
