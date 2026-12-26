@@ -57,6 +57,9 @@ test('manifest paths and service worker cache support repository subpaths and of
   assert.match(app, /celebrateWin/);
   assert.match(String(await offlineFetch('./celebration.js', 'cors')), /playConfetti/);
   assert.match(String(await offlineFetch('./hints.js', 'cors')), /HintCoach/);
+  assert.match(html, /id="settings-dialog"/);
+  assert.match(String(await offlineFetch('./explorer.js', 'cors')), /ExplorerMotion/);
+  assert.match(String(await offlineFetch('./sounds.js', 'cors')), /SoundEffects/);
   const styles = String(await offlineFetch('./styles.css', 'cors'));
   assert.match(styles, /\.confetti\s*\{[^}]*pointer-events:\s*none/);
   assert.match(styles, /\.toolbar > \.hint-button\s*\{[^}]*grid-column: 2[^}]*width: 100%/);

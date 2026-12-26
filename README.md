@@ -8,6 +8,8 @@ Drag the green explorer smoothly with your finger through the maze to the gold s
 
 Difficulty selects among candidate mazes based on solution length, turns, and wrong-turn branches. The five levels use progressively larger, more complex mazes. Difficulty is a heuristic, not a fixed rating. Mazes are generated entirely on the device. The chosen difficulty, completed-maze count, and every level’s exact maze, explorer position, and trail stay in local browser storage. Portrait and landscape have independent saved mazes per level, so rotation never discards progress. Switching levels resumes the appropriate saved maze; reset and shuffle only affect the current maze. A highlighted explorer and touch marker show when it is being dragged. Touch selection extends at least 36 CSS pixels around the explorer (a 72-pixel-wide target), even on hard mazes. Grabbing nearby rather than directly on the explorer preserves the initial finger offset to prevent jumps. Native webpage selection and long-press menus are disabled. The first successful grab owns the explorer until release or cancellation; additional touches cannot move it or activate destructive toolbar controls (a separate deliberate hint tap is allowed), and pointer capture loss has a document-level fallback. Haptics are optional and used only where the device/browser supports them. Each newly solved maze earns a star and a short, full-screen confetti celebration rendered on a single capped-resolution canvas; it never blocks the next-maze button, does not replay for a saved completed maze, and respects Reduce Motion.
 
+The gear opens a settings panel with separate sound and animation toggles. Both are enabled by default and remembered locally. The explorer blinks occasionally, looks in its movement direction, gently reacts to grabs, releases and blocked movement, and celebrates wins beside the star. Hints sparkle briefly. Quiet synthesized pop, plop and chime effects play only after interaction; no soundtrack or wall/movement sounds. Muting or reducing motion never removes the held-explorer halo, hints, or win reward. Device Reduce Motion takes priority over the animation setting.
+
 ## Development
 
 There are no third-party dependencies. Use Node.js 20+ and Python 3.
@@ -27,7 +29,7 @@ In the repository's **Settings → Pages**, choose **Deploy from a branch**, sel
 
 1. Open the published HTTPS page in Safari while online.
 2. Use Share → Add to Home Screen to install it.
-3. Launch the app from its new icon while connected, and wait for “Ready for offline play”.
+3. Launch the app from its new icon while connected, and open the gear menu and wait for “Ready for offline play”.
 4. Enable Airplane Mode, turn Wi-Fi off, quit and relaunch the app, and generate a few mazes.
 
 A first online launch is required. If iPadOS clears website data (such as due to storage pressure), open the app online again to restore the cache.
@@ -37,6 +39,7 @@ A first online launch is required. If iPadOS clears website data (such as due to
 - `maze.js`: generation, solvability helpers, movement and pointer collision logic.
 - `app.js`: rendering, player input, settings and local state.
 - `hints.js`: limited route hints and local, attempt-based suggestion logic.
+- `explorer.js`, `sounds.js`: short explorer poses and local synthesized sound effects.
 - `celebration.js`: frame-synchronized confetti with a bounded canvas buffer.
 - `index.html`, `styles.css`: responsive UI.
 - `sw.js`, `manifest.webmanifest`, `assets/`: install and offline functionality.

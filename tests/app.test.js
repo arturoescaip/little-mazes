@@ -20,21 +20,25 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
       this.style = { setProperty(name,value) { this[name]=value; } }; this.children = []; this.disabled = false;
       const classes = new Set();
       this.classList = { toggle(name,value) { if(value) classes.add(name); else classes.delete(name); }, add(name){classes.add(name);}, remove(name){classes.delete(name);}, contains(name){return classes.has(name);} };
-      this.isButton = false;
+      this.isButton = false; this.open = false;
     }
     addEventListener(type,fn) { this.listeners[type]=fn; }
     setAttribute(key,value) { this.attrs[key] = value; }
     fire(type, event={}) { this.listeners[type]?.(event); }
     focus() {}
+    showModal() { this.open = true; }
+    close() { this.open = false; this.fire('close'); }
     append(child) { this.children.push(child); }
     replaceChildren(...children) { this.children = children.flatMap(child => child.isFragment ? child.children : [child]); }
     closest(selector) { return selector === 'button' && this.isButton ? this : null; }
   }
-  const ids = ['maze','score','win','next','restart','new-maze','connection','board-area','board-wrap','level-down','level-up','level-bars','level-number','level-indicator','confetti','score-badge','hint-button'];
+  const ids = ['maze','score','win','next','restart','new-maze','connection','board-area','board-wrap','level-down','level-up','level-bars','level-number','level-indicator','confetti','score-badge','hint-button','explorer-layer','settings-button','settings-dialog','settings-close','sound-toggle','animations-toggle'];
   const elements = Object.fromEntries(ids.map(id=>[id,new Element()]));
   const canvas = elements.maze, area = elements['board-area'], wrap = elements['board-wrap'];
-  const app = new Element(), doc = new Element(), win = new Element();
-  for (const id of ['level-down','level-up','restart','new-maze','next','hint-button']) elements[id].isButton = true;
+  const app = new Element(), doc = new Element(), win = new Element(), root = new Element();
+  const explorerCtx = new Proxy({clearRect(){arcs=[];},arc(x,y,r){arcs.push({x,y,r});}}, {get(target,key){return target[key] ?? (()=>{});}});
+  Object.assign(elements['explorer-layer'],{width:1,height:1,getContext:()=>explorerCtx});
+  for (const id of ['level-down','level-up','restart','new-maze','next','hint-button','settings-button','settings-close','sound-toggle','animations-toggle']) elements[id].isButton = true;
   app.classList.toggle = (name,value) => { app.dragging=value; };
   const selection = {isCollapsed:false,rangeCount:1,removeAllRanges(){this.isCollapsed=true;this.rangeCount=0;}};
   const dispatch = (type, event={}, target=canvas) => {
@@ -82,7 +86,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
   const vibration = [], saveKey='little-mazes.games.v1';
   const saved = key => JSON.parse(storage.get(saveKey))[key];
   const mocks = {
-    document: { getElementById:id=>elements[id], querySelector:()=>app, createElement:()=>new Element(), createDocumentFragment:()=>Object.assign(new Element(),{isFragment:true}), addEventListener:(...args)=>doc.addEventListener(...args), visibilityState:'visible' },
+    document: { documentElement:root, getElementById:id=>elements[id], querySelector:()=>app, createElement:()=>new Element(), createDocumentFragment:()=>Object.assign(new Element(),{isFragment:true}), addEventListener:(...args)=>doc.addEventListener(...args), visibilityState:'visible' },
     window: {
       devicePixelRatio: 1, matchMedia:query=>query.includes('reduced-motion') ? reducedMotion : query.includes('portrait') ? portraitMedia : media, addEventListener:(...args)=>win.addEventListener(...args), getSelection:()=>selection,
       getComputedStyle:()=>({paddingLeft:'5px',paddingRight:'5px',paddingTop:'5px',paddingBottom:'5px'}),
@@ -138,6 +142,11 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     assert.equal(canvas.dragging,true);
     assert.deepEqual(vibration,[12]);
     assert.equal(app.dragging,true);
+    elements['settings-button'].fire('click');
+    assert.equal(elements['settings-dialog'].open,false,'settings cannot interrupt a drag');
+    const drawsBeforePose=mazeDraws;
+    clock += 80; advanceFrame(clock);
+    assert.equal(mazeDraws,drawsBeforePose,'explorer animation does not redraw the maze');
     // A hint is the one exception to the secondary touch lock. Activate
     // on pointerup even if the secondary touch never produces a click.
     dispatch('pointerdown',{pointerId:21,pointerType:'touch'},hint);
@@ -287,10 +296,37 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     media.matches=true; area.clientWidth=820;area.clientHeight=335;media.change();
     assert.deepEqual(saved('landscape:2'),horizontalProgress);
 
+    // Settings are independent, modal, and do not modify maze or hints.
+    const gear=elements['settings-button'], dialog=elements['settings-dialog'];
+    const sound=elements['sound-toggle'], animate=elements['animations-toggle'];
+    assert.equal(sound.attrs['aria-checked'],'true');
+    assert.equal(animate.attrs['aria-checked'],'true');
+    gear.fire('click');
+    assert.equal(dialog.open,true);
+    assert.equal(gear.attrs['aria-expanded'],'true');
+    elements['new-maze'].fire('click');
+    elements['level-up'].fire('click');
+    assert.deepEqual(saved('landscape:2'),horizontalProgress);
+    sound.fire('click'); animate.fire('click');
+    assert.equal(sound.attrs['aria-checked'],'false');
+    assert.equal(animate.attrs['aria-checked'],'false');
+    assert.equal(root.classList.contains('motion-off'),true);
+    assert.equal(animationFrames.size,0);
+    elements['settings-close'].fire('click');
+    assert.equal(dialog.open,false);
+    assert.equal(gear.attrs['aria-expanded'],'false');
+    assert.deepEqual(saved('landscape:2'),horizontalProgress);
+
     // Reload from local storage, without losing the active maze.
     win.fire('pagehide');
     assert.equal(intervals.size,0);
     await import('../app.js?reload');
+    assert.equal(sound.attrs['aria-checked'],'false','saved sound preference survives reload');
+    assert.equal(animate.attrs['aria-checked'],'false','saved animation preference survives reload');
+    gear.fire('click'); animate.fire('click');
+    assert.equal(root.classList.contains('motion-off'),false);
+    assert.equal(sound.attrs['aria-checked'],'false','animation toggle does not change sound preference');
+    elements['settings-close'].fire('click');
     assert.ok(rects.some(r=>r.w===cols && r.h===7));
     assert.deepEqual(saved('landscape:2'),horizontalProgress);
     assert.ok(arcs.some(a=>a.r===.27 && Math.abs(a.x-.59)<1e-8 && Math.abs(a.y-.61)<1e-8));
@@ -413,7 +449,13 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     assert.equal(elements.win.classList.contains('is-celebrating'),false);
     elements.next.fire('click');
     assert.equal(saved('landscape:2').won,false);
-    reducedMotion.matches=false;
+    reducedMotion.matches=false; reducedMotion.change();
+    gear.fire('click'); animate.fire('click'); elements['settings-close'].fire('click');
+    solveActive();
+    assert.equal(elements.confetti.hidden,true,'manual animation preference disables confetti');
+    assert.equal(elements.win.hidden,false);
+    elements.next.fire('click');
+    gear.fire('click'); animate.fire('click'); elements['settings-close'].fire('click');
     solveActive();
     assert.equal(elements.confetti.hidden,false);
     const next=elements.next;

@@ -1,11 +1,17 @@
 import { generateMaze, createGame, moveBy, moveToward, canGrabExplorer, LEVELS, PLAYER_RADIUS, dimensionsForLevel, snapshotGame, restoreGame } from './maze.js';
 import { playConfetti } from './celebration.js';
 import { HintCoach } from './hints.js';
+import { ExplorerMotion } from './explorer.js';
+import { SoundEffects } from './sounds.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('maze'), ctx = canvas.getContext('2d');
 const boardArea = $('board-area'), boardWrap = $('board-wrap');
 const app = document.querySelector('.app');
+const explorerLayer = $('explorer-layer'), ex = explorerLayer.getContext('2d');
+const settings = $('settings-dialog'), settingsButton = $('settings-button');
+const motion = new ExplorerMotion();
+let explorerFrame = null, blinkTimer = null;
 const landscape = window.matchMedia('(orientation: landscape) and (min-width: 520px)');
 const portrait = window.matchMedia('(orientation: portrait)');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -22,7 +28,7 @@ function stopCelebration() {
 
 function celebrateWin() {
   stopCelebration();
-  if (reducedMotion.matches) return;
+  if (!animationsEnabled()) return;
   win.classList.add('is-celebrating');
   scoreBadge.classList.add('is-celebrating');
   cancelConfetti = playConfetti(confetti, stopCelebration);
@@ -38,10 +44,13 @@ function loadPreferences() {
     return {
       level: Number.isInteger(p.level) && p.level >= 1 && p.level <= LEVELS.length ? p.level : legacyLevel,
       score: Number.isSafeInteger(p.score) && p.score >= 0 ? p.score : 0,
+      sound: p.sound !== false, animations: p.animations !== false,
     };
-  } catch { return { level: 1, score: 0 }; }
+  } catch { return { level: 1, score: 0, sound: true, animations: true }; }
 }
 const prefs = loadPreferences();
+const sounds = new SoundEffects({ enabled: prefs.sound });
+const animationsEnabled = () => prefs.animations && !reducedMotion.matches;
 function savePreferences() {
   try { localStorage.setItem(preferencesKey, JSON.stringify(prefs)); } catch { /* Play still works. */ }
 }
@@ -105,7 +114,7 @@ function resetHints() {
 }
 
 function checkHintSuggestion() {
-  if (!coach || game.won || hintPath.length || document.visibilityState === 'hidden') return;
+  if (!coach || game.won || settings.open || hintPath.length || document.visibilityState === 'hidden') return;
   const suggested = coach.shouldSuggest(performance.now());
   if (suggested !== hintSuggested) {
     hintSuggested = suggested;
@@ -133,11 +142,11 @@ function noteHintAttempt() {
 }
 
 function toggleHint() {
-  if (game.won || !coach) return;
+  if (game.won || !coach || settings.open) return;
   hintPath = hintPath.length ? [] : coach.route(game.player);
   resetHintTracking();
   updateHintButton();
-  if (hintPath.length) vibrate(12);
+  if (hintPath.length) { vibrate(12); motion.hint(performance.now()); sounds.play('hint'); }
   draw();
 }
 let ownerType = null;
@@ -197,6 +206,7 @@ function syncLevel() {
 
 function openMaze(mode = 'resume') {
   stopCelebration();
+  stopExplorerMotion(); motion.reset();
   // A contact on a previous maze cannot activate a hint on the new one.
   for (const id of hintPresses) ignoredContacts.add(id);
   hintPresses.clear();
@@ -336,33 +346,130 @@ function draw() {
   }
 
   const { x: px, y: py } = game.position;
-  if (held) {
-    // A high-contrast halo confirms that the explorer is grabbed even
-    // when the fingertip covers it or the explorer is blocked by a wall.
-    ctx.beginPath(); ctx.arc(px, py, .45, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(65, 164, 115, .20)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(px, py, .38, 0, Math.PI * 2);
-    ctx.strokeStyle = '#177351'; ctx.lineWidth = .045; ctx.stroke();
-    ctx.beginPath(); ctx.arc(px, py, .335, 0, Math.PI * 2);
-    ctx.strokeStyle = '#fffdf7'; ctx.lineWidth = .045; ctx.stroke();
-    if (finger && Math.hypot(finger.x - px, finger.y - py) > .4 &&
-        finger.x >= 0 && finger.y >= 0 && finger.x <= cols && finger.y <= rows) {
-      ctx.beginPath(); ctx.arc(finger.x, finger.y, .14, 0, Math.PI * 2);
-      ctx.strokeStyle = '#d28d2c'; ctx.lineWidth = .045; ctx.stroke();
-    }
+  if (held && finger && Math.hypot(finger.x - px, finger.y - py) > .4 &&
+      finger.x >= 0 && finger.y >= 0 && finger.x <= cols && finger.y <= rows) {
+    ctx.beginPath(); ctx.arc(finger.x, finger.y, .14, 0, Math.PI * 2);
+    ctx.strokeStyle = '#d28d2c'; ctx.lineWidth = .045; ctx.stroke();
   }
-  ctx.fillStyle = '#23604c'; ctx.beginPath(); ctx.arc(px, py + .025, PLAYER_RADIUS, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = held ? '#3ab87e' : '#53a779'; ctx.beginPath(); ctx.arc(px, py, PLAYER_RADIUS, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#23604c'; ctx.lineWidth = .025; ctx.stroke();
-  ctx.fillStyle = '#f4f8e9';
-  for (const ex of [-.11, .11]) { ctx.beginPath(); ctx.arc(px + ex, py - .065, .072, 0, Math.PI * 2); ctx.fill(); }
-  ctx.fillStyle = '#203f36';
-  for (const ex of [-.11, .11]) { ctx.beginPath(); ctx.arc(px + ex + .012, py - .06, .032, 0, Math.PI * 2); ctx.fill(); }
-  ctx.beginPath(); ctx.arc(px, py + .04, .09, .08, Math.PI - .08); ctx.strokeStyle = '#203f36'; ctx.lineWidth = .027; ctx.stroke();
+  drawExplorer();
 }
 
+function stopExplorerMotion() {
+  if (explorerFrame !== null) cancelAnimationFrame(explorerFrame);
+  if (blinkTimer !== null) clearTimeout(blinkTimer);
+  explorerFrame = blinkTimer = null;
+}
+
+function motionAvailable() {
+  return animationsEnabled() && !settings.open && document.visibilityState !== 'hidden' && !game.won;
+}
+
+function drawExplorer() {
+  if (!game || !ex) return;
+  const { x: px, y: py } = game.position;
+  const held = pointer !== null && !game.won;
+  const enabled = motionAvailable();
+  const pose = motion.pose(performance.now(), held, enabled, game.won);
+  // A small independently positioned canvas keeps blinks and expressions
+  // off the large maze canvas, particularly on high-DPI tablets.
+  const size = Math.max(1, Math.ceil(layout.unit * 1.45));
+  const pixels = Math.max(1, Math.round(size * Math.min(window.devicePixelRatio || 1, 2)));
+  if (explorerLayer.width !== pixels || explorerLayer.height !== pixels) {
+    explorerLayer.width = explorerLayer.height = pixels;
+  }
+  explorerLayer.style.width = explorerLayer.style.height = size + 'px';
+  const left = (canvas.offsetLeft || 0) + layout.offsetX + px * layout.unit - size / 2;
+  const top = (canvas.offsetTop || 0) + layout.offsetY + py * layout.unit - size / 2;
+  explorerLayer.style.transform = `translate3d(${left}px,${top}px,0)`;
+  const scale = pixels / size * layout.unit;
+  ex.setTransform(1, 0, 0, 1, 0, 0);
+  ex.clearRect(0, 0, pixels, pixels);
+  ex.setTransform(scale, 0, 0, scale, pixels / 2 - px * scale, pixels / 2 - py * scale);
+  if (held) {
+    ex.beginPath(); ex.arc(px, py, .45, 0, Math.PI * 2);
+    ex.fillStyle = 'rgba(65, 164, 115, .20)'; ex.fill();
+    ex.beginPath(); ex.arc(px, py, .38, 0, Math.PI * 2);
+    ex.strokeStyle = '#177351'; ex.lineWidth = .045; ex.stroke();
+    ex.beginPath(); ex.arc(px, py, .335, 0, Math.PI * 2);
+    ex.strokeStyle = '#fffdf7'; ex.lineWidth = .045; ex.stroke();
+  }
+  if (pose.sparkle > 0) {
+    ex.fillStyle = '#e7ab32';
+    for (const [dx, dy] of [[-.48,-.36],[.48,-.36],[0,.58]]) {
+      const x = px+dx, y = py+dy, r = .025 + .085*pose.sparkle;
+      ex.beginPath(); ex.moveTo(x,y-r); ex.lineTo(x+r*.35,y-r*.35); ex.lineTo(x+r,y);
+      ex.lineTo(x+r*.35,y+r*.35); ex.lineTo(x,y+r); ex.lineTo(x-r*.35,y+r*.35);
+      ex.lineTo(x-r,y); ex.lineTo(x-r*.35,y-r*.35); ex.closePath(); ex.fill();
+    }
+  }
+  const a = scale * pose.sx, b = scale * pose.sy;
+  ex.setTransform(a, 0, 0, b, pixels / 2 - px*a, pixels / 2 - py*b);
+  ex.fillStyle = '#23604c'; ex.beginPath(); ex.arc(px, py + .025, PLAYER_RADIUS, 0, Math.PI * 2); ex.fill();
+  ex.fillStyle = held ? '#3ab87e' : '#53a779'; ex.beginPath(); ex.arc(px, py, PLAYER_RADIUS, 0, Math.PI * 2); ex.fill();
+  ex.strokeStyle = '#23604c'; ex.lineWidth = .025; ex.stroke();
+  for (const eye of [-.11, .11]) {
+    if (pose.blink) {
+      ex.beginPath(); ex.moveTo(px+eye-.05, py-.055); ex.lineTo(px+eye+.05, py-.055);
+      ex.strokeStyle = '#203f36'; ex.lineWidth = .027; ex.stroke();
+    } else {
+      ex.fillStyle = '#f4f8e9'; ex.beginPath(); ex.arc(px+eye, py-.065, .072, 0, Math.PI*2); ex.fill();
+      ex.fillStyle = '#203f36'; ex.beginPath(); ex.arc(px+eye+pose.x*.028, py-.065+pose.y*.028, .032, 0, Math.PI*2); ex.fill();
+    }
+  }
+  ex.beginPath(); ex.arc(px, py + .04, .09, .08, Math.PI - .08);
+  ex.strokeStyle = '#203f36'; ex.lineWidth = .027; ex.stroke();
+  if (pose.active && explorerFrame === null) {
+    explorerFrame = requestAnimationFrame(() => { explorerFrame = null; drawExplorer(); });
+  }
+  if (!held && enabled && blinkTimer === null && !pose.active) {
+    blinkTimer = setTimeout(() => {
+      blinkTimer = null;
+      if (motionAvailable() && pointer === null) {
+        motion.blink(performance.now()); drawExplorer();
+      }
+    }, 4000 + Math.random() * 3000);
+    // Node's test harness need not wait for an idle animation.
+    blinkTimer?.unref?.();
+  }
+}
+
+function syncSettings() {
+  $('sound-toggle').setAttribute('aria-checked', String(prefs.sound));
+  $('animations-toggle').setAttribute('aria-checked', String(prefs.animations));
+  document.documentElement.classList.toggle('motion-off', !animationsEnabled());
+  sounds.setEnabled(prefs.sound);
+  if (!animationsEnabled()) { stopCelebration(); stopExplorerMotion(); motion.reset(); }
+  drawExplorer();
+}
+
+function openSettings() {
+  if (pointer !== null || settings.open) return;
+  stopCelebration(); stopExplorerMotion(); motion.reset();
+  resetHintTracking(); updateHintButton();
+  settings.showModal();
+  settingsButton.setAttribute('aria-expanded', 'true');
+  drawExplorer();
+}
+function closeSettings() { if (settings.open) settings.close(); }
+settingsButton.addEventListener('click', openSettings);
+$('settings-close').addEventListener('click', closeSettings);
+settings.addEventListener('click', event => { if (event.target === settings) closeSettings(); });
+settings.addEventListener('close', () => {
+  settingsButton.setAttribute('aria-expanded', 'false');
+  settingsButton.focus({ preventScroll: true });
+  drawExplorer();
+});
+$('sound-toggle').addEventListener('click', () => {
+  if (!settings.open) return;
+  prefs.sound = !prefs.sound; savePreferences(); syncSettings();
+});
+$('animations-toggle').addEventListener('click', () => {
+  if (!settings.open) return;
+  prefs.animations = !prefs.animations; savePreferences(); syncSettings();
+});
+
 function afterMove() {
-  if (game.won) resetHints();
+  if (game.won) { resetHints(); stopExplorerMotion(); }
   else noteHintAttempt();
   draw();
   if (!game.won) return;
@@ -371,6 +478,7 @@ function afterMove() {
   saveGames();
   $('score').textContent = prefs.score;
   vibrate([25, 35, 25]);
+  sounds.play('win');
   win.hidden = false;
   celebrateWin();
   $('next').focus({ preventScroll: true });
@@ -386,7 +494,7 @@ function point(event) {
     y: ((event.clientY - r.top) * layout.height / r.height - layout.offsetY) / layout.unit };
 }
 function startDrag(event) {
-  if (game.won || pointer !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
+  if (settings.open || game.won || pointer !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
   const p = point(event);
   if (!canGrabExplorer(game, p, layout.unit, event.pointerType)) return;
   // An on-character touch tracks the finger as before. An indirect grab
@@ -406,7 +514,9 @@ function startDrag(event) {
   try { canvas.setPointerCapture(pointer); } catch { /* Document listeners are the fallback. */ }
   prevent(event);
   if (event.pointerType === 'touch') vibrate(12);
-  if (direct && moveToward(game, p)) afterMove(); else { noteHintAttempt(); draw(); }
+  stopExplorerMotion(); motion.grab(performance.now()); sounds.play('grab');
+  const before = { ...game.position };
+  if (direct && moveToward(game, p)) { motion.look(game.position.x-before.x, game.position.y-before.y); afterMove(); } else { noteHintAttempt(); draw(); }
 }
 // Include the small frame around the maze as well as the canvas, so a
 // player near a maze edge is still easy to grab.
@@ -415,14 +525,16 @@ function drag(event) {
   if (pointer !== event.pointerId || game.won) return;
   const samples = event.getCoalescedEvents?.() || [];
   let moved = false;
+  const before = { ...game.position };
   for (const sample of [...samples, event]) {
     if (game.won) break;
     finger = point(sample);
     moved = moveToward(game, {x: finger.x + grabOffset.x, y: finger.y + grabOffset.y}) || moved;
   }
-  if (moved) afterMove(); else { noteHintAttempt(); draw(); }
+  if (moved) { motion.look(game.position.x-before.x, game.position.y-before.y); afterMove(); }
+  else { motion.bump(performance.now(), finger.x + grabOffset.x - before.x, finger.y + grabOffset.y - before.y); noteHintAttempt(); draw(); }
 }
-function releaseOwner(id) {
+function releaseOwner(id, deliberate = false) {
   if (pointer !== id) return;
   pointer = null; finger = null; grabOffset = null; ownerType = null;
   try {
@@ -435,6 +547,8 @@ function releaseOwner(id) {
     app.classList.toggle('is-dragging', false);
     return;
   }
+  if (deliberate) { motion.release(performance.now()); sounds.play('release'); }
+  else { stopExplorerMotion(); motion.reset(); }
   draw();
   saveGames();
 }
@@ -517,7 +631,7 @@ function endContact(event, cancelled) {
   if (pointer === id) {
     prevent(event);
     if (!cancelled) drag(event);
-    releaseOwner(id);
+    releaseOwner(id, !cancelled);
     return;
   }
   if (!cancelled && pointer === null && pressedButton && event.target?.closest?.('button') === pressedButton) {
@@ -582,14 +696,14 @@ function resetInput() {
 }
 canvas.addEventListener('keydown', event => {
   const direction = { ArrowUp: [0,-1], ArrowRight: [1,0], ArrowDown: [0,1], ArrowLeft: [-1,0] }[event.key];
-  if (!direction || pointer !== null || game.won) return;
+  if (!direction || pointer !== null || game.won || settings.open) return;
   event.preventDefault();
-  if (moveBy(game, ...direction)) { afterMove(); if (!game.won) saveGames(); }
+  if (moveBy(game, ...direction)) { motion.look(...direction); afterMove(); if (!game.won) saveGames(); }
   else noteHintAttempt();
 });
 
 function changeLevel(delta) {
-  if (pointer !== null) return;
+  if (pointer !== null || settings.open) return;
   const next = prefs.level + delta;
   if (next < 1 || next > LEVELS.length) return;
   prefs.level = next;
@@ -599,24 +713,27 @@ function changeLevel(delta) {
 $('level-down').addEventListener('click', () => changeLevel(-1));
 $('level-up').addEventListener('click', () => changeLevel(1));
 hintButton.addEventListener('click', toggleHint);
-$('restart').addEventListener('click', () => { if (pointer === null) openMaze('restart'); });
-$('new-maze').addEventListener('click', () => { if (pointer === null) openMaze('new'); });
-$('next').addEventListener('click', () => { if (pointer === null) { openMaze('new'); canvas.focus({ preventScroll: true }); } });
+$('restart').addEventListener('click', () => { if (pointer === null && !settings.open) openMaze('restart'); });
+$('new-maze').addEventListener('click', () => { if (pointer === null && !settings.open) openMaze('new'); });
+$('next').addEventListener('click', () => { if (pointer === null && !settings.open) { openMaze('new'); canvas.focus({ preventScroll: true }); } });
 landscape.addEventListener('change', () => { resetInput(); openMaze(); });
-window.addEventListener('blur', () => { resetInput(); resetHintTracking(); updateHintButton(); });
-window.addEventListener('pagehide', () => { resetInput(); stopCelebration(); resetHintTracking(); updateHintButton(); });
+window.addEventListener('blur', () => { resetInput(); resetHintTracking(); updateHintButton(); stopExplorerMotion(); motion.reset(); sounds.stop(); });
+window.addEventListener('focus', () => drawExplorer());
+window.addEventListener('pagehide', () => { resetInput(); stopCelebration(); resetHintTracking(); updateHintButton(); stopExplorerMotion(); motion.reset(); sounds.stop(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { resetInput(); stopCelebration(); resetHintTracking(); updateHintButton(); }
+  if (document.visibilityState === 'hidden') { resetInput(); stopCelebration(); resetHintTracking(); updateHintButton(); stopExplorerMotion(); motion.reset(); sounds.stop(); }
+  else drawExplorer();
 });
-reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) stopCelebration(); });
+reducedMotion.addEventListener('change', syncSettings);
 const observer = new ResizeObserver(() => { fitBoard(); draw(); });
 observer.observe(boardArea);
 observer.observe(canvas);
 openMaze();
+syncSettings();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.12';
+  connection.textContent = 'Ready for offline play · v0.13';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {
