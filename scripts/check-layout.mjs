@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { neighbors } from '../dist/maze.js';
+import { neighbors, generateMaze, createGame, snapshotGame, moveBy } from '../dist/maze.js';
 
 const require = createRequire(import.meta.url);
 let playwright;
@@ -34,6 +34,7 @@ const cases = [
   ['mini portrait',744,1133,2], ['mini landscape',1133,744,2],
   ['phone portrait with browser chrome',430,800,3], ['phone landscape with browser chrome',932,340,3],
   ['mini portrait with browser chrome',744,1010,2], ['mini landscape with browser chrome',1133,650,2],
+  ['phone landscape with Safari chrome and safe insets',932,320,3,59],
 ];
 const inViewport = (b,w,h) => b && b.x >= -1 && b.y >= -1 && b.x+b.width <= w+1 && b.y+b.height <= h+1;
 const overlap = (a,b) => Math.min(a.x+a.width,b.x+b.width) - Math.max(a.x,b.x) > 1 &&
@@ -52,21 +53,26 @@ const pathTo = (maze,from,to) => {
 let browser;
 try {
   browser = await playwright[engine].launch(process.env.BROWSER_PATH ? {executablePath:process.env.BROWSER_PATH} : {});
-  for (const [name,width,height,scale] of cases) {
+  for (const [name,width,height,scale,inset] of process.env.ROTATION_ONLY ? [] : cases) {
     const context = await browser.newContext({viewport:{width,height},deviceScaleFactor:scale,isMobile:true,hasTouch:true});
     try {
       const page = await context.newPage();
       const errors=[]; page.on('pageerror',e=>errors.push(e.message));
-      await page.addInitScript(() => {
+      await page.addInitScript((safeInset) => {
+        if (safeInset) document.addEventListener('DOMContentLoaded', () => {
+          document.body.style.paddingLeft = document.body.style.paddingRight = safeInset+'px';
+          document.body.style.paddingBottom = '21px';
+        }, {once:true});
         if (!localStorage.getItem('little-mazes.games.v1')) {
           localStorage.setItem('little-mazes.games.v1',JSON.stringify({_collection:{
             unlocked:['explorer','fox','dog','cat'],selected:'fox',total:7,progress:['pink','ruby','gold','emerald'],
           }}));
           localStorage.setItem('little-mazes.preferences.v1',JSON.stringify({level:1,score:123,sound:false,animations:false}));
         }
-      });
+      },inset);
       await page.goto(url);
       await page.waitForFunction(() => document.querySelector('#maze').style.aspectRatio && navigator.serviceWorker.controller);
+      if (inset) await page.locator('#new-maze').tap();
       const save = () => page.evaluate(() => JSON.parse(localStorage.getItem('little-mazes.games.v1')));
       const boxes = Object.fromEntries(await Promise.all(controls.map(async id => [id,await page.locator('#'+id).boundingBox()])));
       for (const [id,b] of Object.entries(boxes)) assert.ok(inViewport(b,width,height),name+' '+id+' in bounds');
@@ -77,12 +83,17 @@ try {
       const horizontal=width>height, key=(horizontal?'landscape:':'portrait:')+'1';
       const snap=(await save())[key], ratio=snap.maze.cols/snap.maze.rows;
       assert.ok(Math.abs(boxes.maze.width-boxes.maze.height*ratio)<3,name+' square cells');
-      if (horizontal && width>=1024 && height>=600) {
-        assert.ok(Math.abs((boxes['gem-progress'].y+boxes['gem-progress'].height/2)-(boxes['hint-button'].y+boxes['hint-button'].height/2))<5,name+' tablet single row');
+      if (horizontal && (width>=1024 && height>=600 || width>=756 && height<600)) {
+        assert.ok(Math.abs((boxes['gem-progress'].y+boxes['gem-progress'].height/2)-(boxes['hint-button'].y+boxes['hint-button'].height/2))<5,name+' landscape single row');
+        assert.ok(boxes['hint-button'].width>=90,name+' wide hint touch target');
       } else if(horizontal) {
         assert.ok(boxes['gem-progress'].y >= boxes['hint-button'].y+boxes['hint-button'].height-1,name+' unchanged phone rows');
       } else assert.ok(boxes['hint-button'].y>=boxes.maze.y+boxes.maze.height-1,name+' hint below board');
 
+      const boardArea = await page.locator('#board-area').boundingBox();
+      if (horizontal) {
+        assert.ok(boxes.maze.width >= boardArea.width*.91,name+' fresh maze fills the safe width');
+      }
       await page.locator('#character-button').tap();
       assert.ok(inViewport(await page.locator('#characters-dialog').boundingBox(),width,height),name+' picker fits');
       await page.locator('#characters-close').tap();
@@ -137,6 +148,81 @@ try {
       console.log('PASS '+name);
     } finally { await context.close(); }
   }
+
+  // Real resize/rotation regression at the hardest level, including an
+  // existing narrow saved board from an earlier app version.
+  const context = await browser.newContext({viewport:{width:430,height:932},deviceScaleFactor:3,isMobile:true,hasTouch:true});
+  try {
+    const page = await context.newPage();
+    const errors=[]; page.on('pageerror',e=>errors.push(e.message));
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('little-mazes.preferences.v1')) {
+        localStorage.setItem('little-mazes.preferences.v1',JSON.stringify({level:5,score:15,sound:false,animations:false}));
+        localStorage.setItem('little-mazes.games.v1',JSON.stringify({_collection:{unlocked:['explorer','fox','dog','cat'],selected:'fox',total:7,progress:['pink','ruby','gold','emerald']}}));
+      }
+      document.addEventListener('DOMContentLoaded', () => {
+        const style=document.createElement('style');
+        style.textContent='@media (orientation:landscape) { body { padding-inline:59px; padding-bottom:21px; } }';
+        document.head.append(style);
+      }, {once:true});
+    });
+    const save=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('little-mazes.games.v1')));
+    const rotate=async (width,height,key)=>{
+      await page.setViewportSize({width,height});
+      await page.waitForFunction(key=>{
+        const saved=JSON.parse(localStorage.getItem('little-mazes.games.v1'));
+        const board=document.querySelector('#maze');
+        const maze=saved[key]?.maze;
+        return maze && parseFloat(board.style.aspectRatio)===maze.cols/maze.rows && !document.querySelector('.app').inert;
+      },key);
+    };
+    const wideBoard=async ()=>{
+      const snapshot=(await save())['landscape:5'];
+      const canvas=await page.locator('#maze').boundingBox(), area=await page.locator('#board-area').boundingBox();
+      assert.ok(snapshot.maze.cols>40,'short landscape can exceed old limit');
+      assert.ok(canvas.width/area.width>=.94,'hard maze uses at least 94% of safe content width');
+      assert.ok(Math.abs(canvas.width-canvas.height*snapshot.maze.cols/snapshot.maze.rows)<3,'hard maze retains square cells');
+      const boxes=Object.fromEntries(await Promise.all(controls.map(async id=>[id,await page.locator('#'+id).boundingBox()])));
+      assert.ok(boxes['hint-button'].width>=100,'hint stays wide');
+      for(const [id,b] of Object.entries(boxes)) assert.ok(inViewport(b,932,320),id+' remains visible after rotation');
+      for(let i=0;i<controls.length;i++)for(let j=i+1;j<controls.length;j++)assert.ok(!overlap(boxes[controls[i]],boxes[controls[j]]),controls[i]+' / '+controls[j]+' do not overlap');
+      return snapshot;
+    };
+    await page.goto(url);
+    await page.waitForFunction(()=>document.querySelector('#maze').style.aspectRatio);
+    const portrait=(await save())['portrait:5'];
+    await rotate(932,320,'landscape:5');
+    const landscape=await wideBoard();
+    await rotate(430,932,'portrait:5');
+    assert.deepEqual((await save())['portrait:5'],portrait,'rotation preserves portrait progress');
+    await rotate(932,320,'landscape:5');
+    assert.deepEqual((await save())['landscape:5'],landscape,'rotation preserves wide landscape progress');
+    // Reproduce the earlier narrow maze, with actual movement so that
+    // automatic replacement would erase progress.
+    const old=createGame(generateMaze(20,16,'hard'));
+    const neighbor=neighbors(old.maze,old.player)[0];
+    const delta=neighbor-old.player;
+    moveBy(old,delta===1?1:delta===-1?-1:0,delta===20?1:delta===-20?-1:0);
+    const oldSnapshot={...snapshotGame(old),gems:[]};
+    await page.addInitScript(snapshot=>{
+      const saved=JSON.parse(localStorage.getItem('little-mazes.games.v1'));
+      saved['landscape:5']=snapshot;
+      localStorage.setItem('little-mazes.games.v1',JSON.stringify(saved));
+    },oldSnapshot);
+    await page.reload();
+    await page.waitForFunction(()=>parseFloat(document.querySelector('#maze').style.aspectRatio)===1.25);
+    assert.deepEqual((await save())['landscape:5'],oldSnapshot,'old saved geometry and movement are preserved');
+    const beforeShuffle=await save();
+    await page.locator('#new-maze').tap();
+    await wideBoard();
+    const after=await save();
+    assert.deepEqual(after['portrait:5'],portrait,'shuffle only replaces active maze');
+    assert.deepEqual(after._collection,beforeShuffle._collection);
+    assert.equal(await page.locator('#score').textContent(),'15');
+    assert.deepEqual(errors,[]);
+    if(process.env.ROTATION_SCREENSHOT) await page.screenshot({path:process.env.ROTATION_SCREENSHOT});
+    console.log('PASS rotation, legacy landscape save, square cells, and wide shuffle');
+  } finally { await context.close(); }
 } finally {
   await browser?.close();
   await new Promise(r => server.close(r));

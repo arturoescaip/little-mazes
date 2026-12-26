@@ -76,6 +76,9 @@ export const LEVELS: readonly { size: number; difficulty: Difficulty }[] = [
 ];
 export const PLAYER_RADIUS = .27;
 const COLLISION_RADIUS = .34;
+// Landscape can need more columns on short, wide screens. Keep both
+// generation and persisted-data validation within the same bounds.
+const MAX_COLS = 64, MAX_ROWS = 40;
 
 function buildTree(cols: number, rows: number, newestBias: number, random: RandomSource): Maze {
   const count = cols * rows, walls = new Uint8Array(count).fill(15);
@@ -146,8 +149,8 @@ export function routeMetrics(maze: Maze) {
 }
 
 export function generateMaze(cols: number, rows: number, difficulty: Difficulty = 'easy', random: RandomSource = Math.random): Maze {
-  if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 2 || rows < 2 || cols > 40 || rows > 40) {
-    throw new RangeError('Maze dimensions must be between 2 and 40.');
+  if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 2 || rows < 2 || cols > MAX_COLS || rows > MAX_ROWS) {
+    throw new RangeError('Maze dimensions must be between 2 and 64 columns and 2 and 40 rows.');
   }
   if (!DIFFICULTIES.includes(difficulty)) throw new RangeError('Unknown difficulty');
   // Choose from multiple complete mazes and potential exits, instead of
@@ -423,8 +426,8 @@ export function moveToward(game: Game, target: Point) {
 // difficulty, adding columns to fill the available space.
 export function dimensionsForLevel(level: number, landscape: boolean, aspect = 1) {
   const { size, difficulty } = LEVELS[level - 1];
-  const ratio = Number.isFinite(aspect) ? Math.max(1.25, Math.min(2.7, aspect)) : 1.7;
-  const cols = landscape ? Math.min(40, Math.max(size + 1, Math.round(size * ratio))) : size;
+  const ratio = Number.isFinite(aspect) ? Math.max(1.25, Math.min(MAX_COLS / LEVELS[LEVELS.length - 1].size, aspect)) : 1.7;
+  const cols = landscape ? Math.min(MAX_COLS, Math.max(size + 1, Math.round(size * ratio))) : size;
   return { cols, rows: size, difficulty };
 }
 
@@ -446,7 +449,7 @@ export function restoreGame(snapshot: unknown): Game | null {
     const { maze: data, player, position, trail, won } = snapshot;
     if (!isRecord(data) || !isRecord(position)) return null;
     const { cols, rows, start, goal, walls } = data;
-    if (!isIntegerBetween(cols, 2, 40) || !isIntegerBetween(rows, 2, 40)) return null;
+    if (!isIntegerBetween(cols, 2, MAX_COLS) || !isIntegerBetween(rows, 2, MAX_ROWS)) return null;
     const count = cols * rows;
     const validCell = (n: unknown): n is number => isIntegerBetween(n, 0, count - 1);
     if (!validCell(start) || !validCell(goal) || start === goal || !validCell(player)) return null;

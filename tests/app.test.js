@@ -101,7 +101,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     },
     document: { documentElement:root, getElementById:id=>elements[id], querySelector:()=>app, createElement:()=>new Element(), createDocumentFragment:()=>Object.assign(new Element(),{isFragment:true}), addEventListener:(...args)=>doc.addEventListener(...args), visibilityState:'visible' },
     window: {
-      devicePixelRatio: 1, matchMedia:query=>query.includes('reduced-motion') ? reducedMotion : query.includes('portrait') ? portraitMedia : media, addEventListener:(...args)=>win.addEventListener(...args), getSelection:()=>selection,
+      innerWidth: 430, innerHeight: 932, devicePixelRatio: 1, matchMedia:query=>query.includes('reduced-motion') ? reducedMotion : query.includes('portrait') ? portraitMedia : media, addEventListener:(...args)=>win.addEventListener(...args), getSelection:()=>selection,
       getComputedStyle:()=>({paddingLeft:'5px',paddingRight:'5px',paddingTop:'5px',paddingBottom:'5px'}),
     },
     requestAnimationFrame:requestFrame, cancelAnimationFrame:cancelFrame,
@@ -290,10 +290,19 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
 
     // Rotate: the rectangular board fits the available area, with equal
     // cell scales, while the portrait board remains intact.
-    media.matches=true; area.clientWidth=820; area.clientHeight=335; media.change();
+    // Safari may announce the new orientation before the board row updates.
+    // No narrow landscape maze should be generated or saved from that row.
+    media.matches=true; window.innerWidth=932; window.innerHeight=430; media.change();
+    assert.equal(saved('landscape:2'),undefined,'stale portrait measurements are not persisted');
+    assert.equal(app.inert,true,'the old board cannot be played during rotation');
+    advanceFrame(clock);
+    assert.equal(saved('landscape:2'),undefined);
+    area.clientWidth=820; area.clientHeight=335; resizeCallback();
+    assert.equal(app.inert,false);
     const horizontal=saved('landscape:2');
     assert.equal(horizontal.maze.rows,7);
-    assert.ok(horizontal.maze.cols>horizontal.maze.rows);
+    assert.equal(horizontal.maze.cols,17,'uses the new landscape playing area');
+    assert.ok(canvas.clientWidth > area.clientWidth*.95);
     assert.ok(rects.some(r=>r.w===horizontal.maze.cols && r.h===7));
     assert.ok(canvas.clientWidth <= area.clientWidth && canvas.clientHeight <= area.clientHeight);
     const cols=horizontal.maze.cols;

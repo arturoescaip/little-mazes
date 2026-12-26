@@ -3,7 +3,7 @@ import { playConfetti } from './celebration.js';
 import { HintCoach } from './hints.js';
 import { ExplorerMotion } from './explorer.js';
 import { SoundEffects } from './sounds.js';
-import { fitBoardWidth } from './layout.js';
+import { fitBoardWidth, boardAspect, landscapeLayoutReady } from './layout.js';
 import { GEM_COLORS, CHARACTERS, characterFor, placeGems, collectGem, restoreCollection, nextGoal, awardGem } from './rewards.js';
 
 import type { Point } from './maze.js';
@@ -167,6 +167,14 @@ document.addEventListener('selectionchange', clearSelection);
 clearSelection();
 let layout: BoardLayout = { width: 1, height: 1, offsetX: 0, offsetY: 0, unit: 1 };
 
+function boardPadding() {
+  const computed = window.getComputedStyle(boardWrap);
+  return {
+    horizontal: parseFloat(computed.paddingLeft) + parseFloat(computed.paddingRight),
+    vertical: parseFloat(computed.paddingTop) + parseFloat(computed.paddingBottom),
+  };
+}
+
 function fitBoard() {
   if (!game) return;
   const ratio = game.maze.cols / game.maze.rows;
@@ -175,10 +183,8 @@ function fitBoard() {
   // cells inside it without pushing the toolbar, hint or footer off screen.
   let width = '';
   if ((landscape.matches || portrait.matches) && boardArea.clientWidth && boardArea.clientHeight) {
-    const computed = window.getComputedStyle(boardWrap);
-    const px = parseFloat(computed.paddingLeft) + parseFloat(computed.paddingRight);
-    const py = parseFloat(computed.paddingTop) + parseFloat(computed.paddingBottom);
-    width = fitBoardWidth(boardArea.clientWidth, boardArea.clientHeight, px, py, ratio) + 'px';
+    const padding = boardPadding();
+    width = fitBoardWidth(boardArea.clientWidth, boardArea.clientHeight, padding.horizontal, padding.vertical, ratio) + 'px';
   }
   if (boardWrap.style.width !== width) boardWrap.style.width = width;
 }
@@ -212,7 +218,8 @@ function openMaze(mode: MazeMode = 'resume') {
     game = { ...createGame(saved.maze), gems: saved.gems };
   }
   else if (mode === 'new' || !saved) {
-    const aspect = boardArea.clientHeight > 0 ? boardArea.clientWidth / boardArea.clientHeight : 1.7;
+    const padding = boardPadding();
+    const aspect = boardAspect(boardArea.clientWidth, boardArea.clientHeight, padding.horizontal, padding.vertical);
     const { cols, rows, difficulty } = dimensionsForLevel(prefs.level, horizontal, aspect);
     const maze = generateMaze(cols, rows, difficulty);
     game = { ...createGame(maze), gems: placeGems(maze) };
@@ -405,7 +412,7 @@ function requestReset(kind: ResetIntent) {
 }
 
 function confirmReset() {
-  if (!settings.open || pointer !== null || !resetIntent) return;
+  if (!settings.open || pointer !== null || !resetIntent || rotationPending) return;
   const kind = resetIntent;
   collection = restoreCollection();
   let prefsSaved = true;
@@ -742,7 +749,31 @@ function nextMaze(useNewCharacter = false) {
 }
 $('next').addEventListener('click', () => nextMaze());
 $('reveal-use').addEventListener('click', () => nextMaze(true));
-landscape.addEventListener('change', () => { resetInput(); openMaze(); });
+// Existing games can resume immediately, but do not commit a new landscape
+// layout until the browser has measured the new orientation. In particular
+// WebKit can dispatch the media-query change before the board row resizes.
+let rotationPending = false;
+let rotationFrame: number | null = null;
+function finishRotation() {
+  if (!rotationPending) return;
+  if (landscape.matches && !games.has(`landscape:${prefs.level}`) &&
+      !landscapeLayoutReady(boardArea.clientWidth, boardArea.clientHeight, window.innerWidth, window.innerHeight)) return;
+  rotationPending = false;
+  app.inert = false;
+  if (rotationFrame !== null) cancelAnimationFrame(rotationFrame);
+  rotationFrame = null;
+  openMaze();
+}
+landscape.addEventListener('change', () => {
+  resetInput();
+  rotationPending = true;
+  app.inert = true;
+  // Resume a saved board immediately; give a new landscape at least one
+  // rendering opportunity before sampling its dimensions.
+  if (!landscape.matches || games.has(`landscape:${prefs.level}`)) finishRotation();
+  else rotationFrame = requestAnimationFrame(() => { rotationFrame = null; finishRotation(); });
+});
+window.addEventListener('resize', finishRotation);
 window.addEventListener('blur', () => { resetInput(); resetHintTracking(); updateHintButton(); stopExplorerMotion(); motion.reset(); sounds.stop(); });
 window.addEventListener('focus', () => drawExplorer());
 window.addEventListener('pagehide', () => { resetInput(); stopCelebration(); resetHintTracking(); updateHintButton(); stopExplorerMotion(); motion.reset(); sounds.stop(); });
@@ -751,7 +782,7 @@ document.addEventListener('visibilitychange', () => {
   else drawExplorer();
 });
 reducedMotion.addEventListener('change', syncSettings);
-const observer = new ResizeObserver(() => { fitBoard(); draw(); });
+const observer = new ResizeObserver(() => { finishRotation(); fitBoard(); draw(); });
 observer.observe(boardArea);
 observer.observe(canvas);
 openMaze();
@@ -759,7 +790,7 @@ syncSettings();
 
 const connection = $('connection');
 function offlineReady() {
-  connection.textContent = 'Ready for offline play · v0.17';
+  connection.textContent = 'Ready for offline play · v0.18';
   connection.classList.add('ready');
 }
 if ('serviceWorker' in navigator) {
