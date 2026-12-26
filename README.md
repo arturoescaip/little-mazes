@@ -38,7 +38,7 @@ npx playwright install webkit
 npm run test:layout
 ```
 
-The optional suite uses an isolated local server and fresh browser contexts, checks controls, overlays, both reset flows, and offline reload at eight representative viewport sizes. Set `BROWSER=chromium` for Chromium. Emulation is not a substitute for a physical iOS device check.
+The optional suite uses an isolated local server and fresh browser contexts, checks controls, overlays, both reset flows, offline reload, and rotation at nine representative viewport sizes plus a dedicated saved-maze rotation check. Set `BROWSER=chromium` for Chromium. Emulation is not a substitute for a physical iOS device check.
 
 Open http://localhost:8000. The build compiles the TypeScript app and service worker into JavaScript and copies static assets to the ignored `dist/` directory. `npm run typecheck` checks all TypeScript modules without emitting files, and `npm test` checks the built application. The service worker runs on localhost or HTTPS. For changes to cached assets, increment the cache version inside `sw.ts`; reload the app after the new worker has downloaded its cache to load the updated version.
 
@@ -64,17 +64,24 @@ A first online launch is required. If iPadOS clears website data (such as due to
 ## Project layout
 
 - `maze.ts`: generation, solvability helpers, movement and pointer collision logic.
-- `app.ts`: browser game controller, player input, settings and UI coordination.
+- `app.ts`: composition root; assembles the session, input, viewport, views, and persistence, and coordinates feedback.
+- `game-session.ts`: owns current maze, saved mazes by level and orientation, preferences, score and collection; exposes read-only views and explicit operations. Injected storage functions and randomness enable tests without a browser.
+- `input.ts`: pointer ownership, touch/keyboard movement and compatibility-click protections; sends movement through the session and emits feedback callbacks.
+- `board-view.ts`: board and independent explorer rendering, visual effects and animation scheduling.
+- `hint-ui.ts`: transient hint route, suggestion timing and button state.
+- `collection-ui.ts`, `settings.ts`: dialog rendering, focus, confirmation and interaction. Session operations own changes to progress.
 - `renderer.ts`: canvas rendering with explicit read-only game inputs.
 - `storage.ts`: preference/progress validation and persistence using an injectable storage provider.
 - `dom.ts`: required element and canvas-context lookups.
-- `layout.ts`: pure board-fit geometry shared across device sizes.
+- `layout.ts`: pure board-fit geometry and the browser viewport/rotation adapter.
 - `rewards.ts`: randomized gem placement, collection state and unique explorer unlocks.
 - `hints.ts`: limited route hints and local, attempt-based suggestion logic.
 - `explorer.ts`, `sounds.ts`: short explorer poses and local sound effects.
 - `celebration.ts`: frame-synchronized confetti with a bounded canvas buffer.
 - `index.html`, `styles.css`: responsive UI.
 - `sw.ts`, `manifest.webmanifest`, `assets/`: install and offline functionality.
-- `tests/`: automated game logic tests.
+- `tests/`: automated domain, session, input/UI integration, persistence and offline tests.
+
+The dependency direction is from the composition root to focused adapters, and from those adapters toward the game session and pure domain modules. The session does not import browser code or access DOM/storage globals. The UI receives read-only game/collection views and requests explicit state changes. For example, input calls `session.moveToward(point)`; maze logic owns collision checks, the session owns gem/score accounting, and the app consumes `session.takeMoveOutcome()` to coordinate visual and sound feedback. Avoid duplicating game rules in UI code. Existing persisted mazes and collection data keep their v1 storage schemas.
 
 No analytics, accounts, ads, personal information, or external runtime assets.

@@ -53,7 +53,14 @@ test('manifest paths and service worker cache support repository subpaths and of
   assert.match(html, /<\/div>\s*<button[^>]*id="hint-button"[^>]*>[\s\S]*?<\/button>\s*<div class="actions"/);
   assert.match(String(await offlineFetch('./maze.js', 'cors')), /generateMaze/);
   const app = String(await offlineFetch('./app.js', 'cors'));
-  assert.match(app, /openMaze/);
+  assert.match(app, /createGameSession/);
+  assert.match(app, /bindInput/);
+  assert.match(String(await offlineFetch('./game-session.js', 'cors')), /createGameSession/);
+  assert.match(String(await offlineFetch('./input.js', 'cors')), /bindInput/);
+  assert.match(String(await offlineFetch('./board-view.js', 'cors')), /createBoardView/);
+  assert.match(String(await offlineFetch('./hint-ui.js', 'cors')), /createHintUI/);
+  assert.match(String(await offlineFetch('./collection-ui.js', 'cors')), /bindCollectionUI/);
+  assert.match(String(await offlineFetch('./settings.js', 'cors')), /bindSettings/);
   assert.match(String(await offlineFetch('./storage.js', 'cors')), /loadProgress/);
   assert.match(String(await offlineFetch('./dom.js', 'cors')), /requiredElement/);
   assert.match(String(await offlineFetch('./renderer.js', 'cors')), /renderBoard/);

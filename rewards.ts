@@ -93,7 +93,7 @@ export function collectGem(game: { gems: Gem[] }, cell: number) {
   return game.gems.splice(index, 1)[0].color;
 }
 
-export const nextGoal = (state: Collection) => state.unlocked.length === CHARACTERS.length ? 0
+export const nextGoal = (state: { readonly unlocked: readonly CharacterId[] }) => state.unlocked.length === CHARACTERS.length ? 0
   : state.unlocked.length === starters.length ? 3 : 5;
 
 export function restoreCollection(value: unknown = {}): Collection {

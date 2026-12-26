@@ -14,3 +14,5 @@ An original, child-friendly maze PWA, for phone and tablet touchscreens.
 - When changing app-shell assets, increment the service-worker cache version and update its precache list.
 
 - Prefer idiomatic TypeScript: strict checking, pure functions for domain calculations, readonly value contracts, composition and explicit dependencies; classes only for meaningful state/lifecycle, and no inheritance unless clearly justified. Validate untrusted stored data at runtime. During incremental migration, do not disable strict checking on TypeScript modules. Build and test generated assets in dist; never commit generated output.
+
+- Keep `app.ts` the composition root. Session operations own active/saved mazes, score, rewards and preference changes; UI modules receive read-only views and use explicit session operations. Keep the session independent of browser globals; inject persistence and randomness. Input owns pointer/keyboard behavior, layout owns viewport/rotation, and views own rendering and transient effects. Test domain boundaries directly and retain the full integration and layout regression suites.
