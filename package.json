@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.sw.json --noEmit",
     "build": "node scripts/build.mjs",
     "test": "npm run build && node --test tests/*.test.js",
     "test:layout": "npm run build && node scripts/check-layout.mjs",

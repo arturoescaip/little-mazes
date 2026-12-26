@@ -85,7 +85,20 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
   const storage = new Map([['little-mazes.preferences.v1',JSON.stringify({size:5,difficulty:'easy',score:4})]]);
   const vibration = [], saveKey='little-mazes.games.v1';
   const saved = key => JSON.parse(storage.get(saveKey))[key];
+  // Model the DOM contracts used by the typed controller, and ensure idle
+  // expression timers cannot outlive a simulated page/module instance.
+  for (const element of Object.values(elements)) element.tagName = element.isButton ? 'BUTTON' : 'DIV';
+  for (const id of ['maze','explorer-layer','confetti']) elements[id].tagName = 'CANVAS';
+  for (const id of ['settings-dialog','characters-dialog']) elements[id].tagName = 'DIALOG';
+  const realSetTimeout = globalThis.setTimeout, realClearTimeout = globalThis.clearTimeout;
+  const idleTimers = new Set();
   const mocks = {
+    Element,
+    setTimeout: (fn, delay, ...args) => {
+      const timer = realSetTimeout(fn, delay, ...args);
+      if (delay >= 4000) { idleTimers.add(timer); timer.unref(); }
+      return timer;
+    },
     document: { documentElement:root, getElementById:id=>elements[id], querySelector:()=>app, createElement:()=>new Element(), createDocumentFragment:()=>Object.assign(new Element(),{isFragment:true}), addEventListener:(...args)=>doc.addEventListener(...args), visibilityState:'visible' },
     window: {
       devicePixelRatio: 1, matchMedia:query=>query.includes('reduced-motion') ? reducedMotion : query.includes('portrait') ? portraitMedia : media, addEventListener:(...args)=>win.addEventListener(...args), getSelection:()=>selection,
@@ -110,9 +123,9 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
   };
   try {
     await import('../dist/app.js');
-    assert.equal(elements['level-number'].textContent,1);
+    assert.equal(elements['level-number'].textContent,String(1));
     assert.equal(elements['level-down'].disabled,true);
-    assert.equal(elements.score.textContent,4);
+    assert.equal(elements.score.textContent,String(4));
     assert.ok(rects.some(r=>r.w===5 && r.h===5));
     assert.equal(selection.isCollapsed,true,'existing Safari selection is cleared on launch');
     selection.isCollapsed=false; selection.rangeCount=1;
@@ -176,7 +189,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     dispatch('pointermove',{...finger(3.5,3.5,5,5),pointerId:2});
     assert.ok(arcs.some(a=>a.r===.27 && a.x===.5 && a.y===.5),'extra finger cannot move explorer');
     elements['level-up'].fire('click');
-    assert.equal(elements['level-number'].textContent,1,'toolbar handler also guards against active drag');
+    assert.equal(elements['level-number'].textContent,String(1),'toolbar handler also guards against active drag');
     assert.equal(dispatch('touchmove',{touches:[{},{}]}).defaultPrevented,true);
     // Lost capture is not a release while the owner contact remains down.
     canvas.fire('lostpointercapture',{pointerId:1});
@@ -190,7 +203,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     // Lifting that extra finger *after* the owner cannot invoke a late click.
     assert.equal(dispatch('pointerup',{...finger(.5,.5,5,5),pointerId:2},elements['level-up']).stopped,true);
     assert.equal(dispatch('click',{detail:1,pointerId:2,pointerType:'touch'},elements['level-up']).stopped,true);
-    assert.equal(elements['level-number'].textContent,1);
+    assert.equal(elements['level-number'].textContent,String(1));
     const progress=saved('portrait:1');
     assert.notDeepEqual(progress.position,initial.position);
     tick(19000);
@@ -228,7 +241,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     dispatch('pointerup',{pointerId:3,pointerType:'touch'},up);
     assert.equal(dispatch('click',{detail:1,pointerId:3,pointerType:'touch'},up).stopped,false);
     // Changing difficulty preserves the exact maze, position and trail.
-    assert.equal(elements['level-number'].textContent,2);
+    assert.equal(elements['level-number'].textContent,String(2));
     assert.ok(rects.some(r=>r.w===7 && r.h===7));
     const level2=saved('portrait:2');
     dispatch('pointerdown',{...finger(.5,.5,7,7),pointerId:7},elements['new-maze']);
@@ -254,7 +267,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     assert.deepEqual(saved('portrait:1'),progress);
     assert.ok(arcs.some(a=>a.r===.27 && Math.abs(a.x-.62)<1e-8 && Math.abs(a.y-.56)<1e-8));
     for(let i=0;i<4;i++)elements['level-up'].fire('click');
-    assert.equal(elements['level-number'].textContent,5);
+    assert.equal(elements['level-number'].textContent,String(5));
     assert.equal(elements['level-up'].disabled,true);
     assert.ok(rects.some(r=>r.w===16 && r.h===16));
     // On the hardest portrait maze, a grab beyond the neighboring cell
@@ -361,7 +374,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     for(let i=1;i<path.length;i++) pressStep(path[i-1],path[i]);
     assert.equal(goldPath.length,0);
     assert.equal(hint.attrs['aria-pressed'],'false');
-    assert.equal(elements.score.textContent,4,'hints cost no stars');
+    assert.equal(elements.score.textContent,String(4),'hints cost no stars');
     assert.equal(saved('landscape:2').player,path.at(-1));
     // Show another hint, then switching levels should clear it without
     // losing the maze or replaying the suggestion.
@@ -401,7 +414,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
       return centerFinger(maze.goal);
     }
     const winningFinger=solveActive(true);
-    assert.equal(elements.score.textContent,5);
+    assert.equal(elements.score.textContent,String(5));
     assert.equal(elements.win.hidden,false);
     assert.equal(elements.confetti.hidden,false);
     assert.equal(animationFrames.size,1,'only one animation frame is scheduled');
@@ -421,7 +434,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     assert.equal(mazeDraws,drawsAtWin,'no extra full maze redraw during celebration');
     assert.equal(storageWrites,writesAtWin,'no redundant sync storage write after winning');
     canvas.fire('keydown',{key:'ArrowRight',preventDefault(){}});
-    assert.equal(elements.score.textContent,5,'a completed maze awards only one star');
+    assert.equal(elements.score.textContent,String(5),'a completed maze awards only one star');
     // Restoring difficulty does not replay the celebration or award a star.
     elements['level-down'].fire('click');
     assert.equal(elements.confetti.hidden,true);
@@ -430,7 +443,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     elements['level-up'].fire('click');
     assert.equal(elements.win.hidden,false);
     assert.equal(elements.confetti.hidden,true);
-    assert.equal(elements.score.textContent,5);
+    assert.equal(elements.score.textContent,String(5));
     elements.next.fire('click');
     assert.equal(elements.win.hidden,true);
     assert.equal(elements['score-badge'].classList.contains('is-celebrating'),false);
@@ -441,7 +454,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     // particles or animated classes.
     reducedMotion.matches=true; reducedMotion.change();
     solveActive();
-    assert.equal(elements.score.textContent,6);
+    assert.equal(elements.score.textContent,String(6));
     assert.equal(elements.win.hidden,false);
     assert.equal(elements.confetti.hidden,true);
     assert.equal(animationFrames.size,0);
@@ -578,8 +591,8 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
       if(snapshot.won) assert.deepEqual(newGems,[]);
     }
     assert.deepEqual(JSON.parse(storage.get('little-mazes.preferences.v1')),beforePrefs);
-    assert.equal(elements.score.textContent,beforePrefs.score);
-    assert.equal(elements['level-number'].textContent,beforePrefs.level);
+    assert.equal(elements.score.textContent,String(beforePrefs.score));
+    assert.equal(elements['level-number'].textContent,String(beforePrefs.level));
     assert.equal(elements['reset-status'].textContent,'Collection reset.');
     assert.equal(elements['gem-progress'].children.length,4,'three-gem first reward is restored');
     elements['settings-close'].fire('click');
@@ -599,12 +612,12 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     assert.equal(saved('landscape:1').won,false);
     assert.equal(saved('landscape:1').player,saved('landscape:1').maze.start);
     assert.deepEqual(JSON.parse(storage.get('little-mazes.preferences.v1')),{...configured,score:0,level:1});
-    assert.equal(elements.score.textContent,0);
-    assert.equal(elements['level-number'].textContent,1);
+    assert.equal(elements.score.textContent,String(0));
+    assert.equal(elements['level-number'].textContent,String(1));
     assert.equal(elements['reset-status'].textContent,'All game progress reset.');
     elements['settings-close'].fire('click');
     await import('../dist/app.js?full-reset-reload');
-    assert.equal(elements.score.textContent,0);
+    assert.equal(elements.score.textContent,String(0));
     assert.equal(rewardState().total,0);
     media.matches=false;area.clientWidth=724;area.clientHeight=850;media.change();
     assert.equal(saved('portrait:1').maze.cols,5);
@@ -612,6 +625,7 @@ test('single-finger drag, saved mazes, hints, toolbar safeguards, and win celebr
     assert.equal(wrap.style.width,'724px','tablet portrait uses its full available width');
 
   } finally {
+    for (const timer of idleTimers) realClearTimeout(timer);
     for(const [key,descriptor] of Object.entries(previous)) {
       if(descriptor) Object.defineProperty(globalThis,key,descriptor);
       else delete globalThis[key];

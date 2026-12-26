@@ -9,6 +9,7 @@ export const GEM_COLORS = {
 } as const;
 export type GemColor = keyof typeof GEM_COLORS;
 export interface Gem { readonly cell: number; readonly color: GemColor }
+export type MazeGame = Game & { gems: Gem[] };
 const gemPalette: readonly GemColor[] = ['pink', 'pink', 'ruby', 'sapphire', 'emerald', 'amethyst', 'gold', 'orange'];
 export const CHARACTERS = [
   { id: 'explorer', name: 'Green explorer', icon: '●' },
